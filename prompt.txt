@@ -1,0 +1,32 @@
+Build a real-time zombie shooter game that runs in the browser. It only needs to be functional and let me move around the scene.
+
+PRIORITIES (in the order when they conflict)
+1. Game fluency
+2. Stable frame pacing at the target spec
+3. Small bundle size
+
+CONSTRAINS
+- No Three.js/Babylon.js or other engines.
+- WebGPU rendered.
+- Everything procedural: no texture/model files. Deliverable is a single self-contained index.html. Report minified size.
+- Zero per-frame JS allocations (no GC stutter). Preallocate all buffers.
+
+TARGET
+- macOS Golden Gate 27.2.1, Chrome 157, Macbook Air M5, 16 Gb unified, 180 Hz monitor
+- 2560×1440 at full resolution. GPU frame time ≤ 11 ms average, no frame > 16.7 ms during a scripted 60 s fly-through.
+
+SCENE
+- Dark, emtpy street with only street lights
+- Strong depth fog/absorption
+- God zombie cuality
+- Houses arround
+- World: bounded, but the boundries are the houses or cars around the street.
+
+CONTROLS
+WASD move, mouse look (pointer look), R reload, Shift to run, E to toggle zoom lock
+
+VERIFICATION
+- Visual critic: a separate subagent that sees ONLY the your renders, never your code or reasoning. Give it 6 fixed camera poses, rendered at 2560×1440 in GPU-accelerated Chrome, plus a short recording of the fly-through to catch shimmer, aliasing, popping and banding. It returns prioritized, concrete defects. Iterate until it reports nothing above "minor".
+- Performance: GPU timestamp queries plus a frame-time log from the scripted fly-through. Report average, 99th percentile and max.
+
+DONE WHEN: both verification gates pass. Deliver index.html, the bundle size, the perf report and the critic's final review.

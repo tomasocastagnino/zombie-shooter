@@ -1,0 +1,2877 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dead Street — WebGPU</title><style>*{margin:0;padding:0;box-sizing:border-box}html,body{width:100%;height:100%;overflow:hidden;background:#030408;font:600 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#d6dce6;user-select:none}canvas{display:block;width:100vw;height:100vh}#xh{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);transition:width .12s,height .12s}#xh:before,#xh:after{content:"";position:absolute;background:rgba(235,242,255,.78)}#xh:before{left:8px;top:0;width:2px;height:18px}#xh:after{top:8px;left:0;height:2px;width:18px}#xh.zoomed{width:10px;height:10px}#xh.zoomed:before{left:4px;height:10px;background:rgba(255,75,60,.92)}#xh.zoomed:after{top:4px;width:10px;background:rgba(255,75,60,.92)}#hm{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%) rotate(45deg);opacity:0;transition:opacity .05s}#hm:before,#hm:after{content:"";position:absolute;background:#ff4838}#hm:before{left:10px;top:2px;width:2px;height:18px}#hm:after{top:10px;left:2px;height:2px;width:18px}#dv{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 50%,rgba(170,10,10,.7) 100%);opacity:0}.p{position:absolute;padding:10px 14px;background:rgba(6,10,16,.55);border:1px solid rgba(160,180,210,.18);backdrop-filter:blur(4px);letter-spacing:.06em}#bl{left:22px;bottom:20px;display:flex;gap:18px}#br{right:22px;bottom:20px;text-align:right}#ammo{font-size:20px;color:#f4d399}#msg{font-size:11px;color:#ff6a4a;min-height:14px}#zoom{font-size:11px;color:#9cc2f5;margin-top:2px}#hud{position:fixed;inset:0;pointer-events:none;display:none}#ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(3,5,10,.76);backdrop-filter:blur(6px);z-index:10}.menu{width:min(420px,90vw);padding:28px 32px;background:rgba(6,10,16,.88);border:1px solid rgba(160,180,210,.22);box-shadow:0 24px 64px rgba(0,0,0,.65);display:flex;flex-direction:column;gap:16px;text-align:center}.menu h1{font-size:28px;letter-spacing:.2em;color:#f0c27b}#ov-sub{font-size:11px;letter-spacing:.18em;color:#9cc2f5;margin-top:-8px}.ctrl{border-top:1px solid rgba(160,180,210,.16);border-bottom:1px solid rgba(160,180,210,.16);padding:14px 0;display:flex;flex-direction:column;gap:8px;text-align:left}.ctrl-h{font-size:11px;letter-spacing:.16em;color:#92a0b4;margin-bottom:2px}.ctrl-row{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#c9d4e3}.ctrl-row kbd{padding:2px 8px;background:rgba(160,180,210,.1);border:1px solid rgba(160,180,210,.24);color:#f4d399;font:inherit;font-size:11px;letter-spacing:.08em}.menu-btns{display:flex;gap:10px}.btn{flex:1;padding:11px 16px;background:rgba(160,180,210,.08);border:1px solid rgba(160,180,210,.28);color:#d6dce6;font:inherit;letter-spacing:.14em;cursor:pointer;transition:background .12s,border-color .12s}.btn:hover{background:rgba(160,180,210,.18);border-color:rgba(240,194,123,.55)}.btn.primary{background:rgba(240,194,123,.16);border-color:rgba(240,194,123,.65);color:#f4d399}.btn.primary:hover{background:rgba(240,194,123,.28)}#ov-hint{font-size:11px;letter-spacing:.08em;color:#7e8da3}</style></head><body><canvas id="c"></canvas><div id="dv"></div><div id="hud">  <div id="xh"></div>  <div id="hm"></div>  <div id="bl" class="p"><span id="hp">HP 100</span><span id="kills">KILLS 0</span></div>  <div id="br" class="p"><div id="ammo">15 / 15</div><div id="zoom">ZOOM: OFF</div><div id="msg"></div></div></div><div id="ov">  <div class="menu">    <h1>DEAD STREET</h1>    <div id="ov-sub">SURVIVE THE FOG</div>    <div class="ctrl">      <div class="ctrl-h">CONTROLS</div>      <div class="ctrl-row"><span>MOVE</span><kbd>W A S D</kbd></div>      <div class="ctrl-row"><span>RUN</span><kbd>SHIFT</kbd></div>      <div class="ctrl-row"><span>LOOK</span><kbd>MOUSE</kbd></div>      <div class="ctrl-row"><span>SHOOT</span><kbd>LEFT CLICK</kbd></div>      <div class="ctrl-row"><span>RELOAD</span><kbd>R</kbd></div>      <div class="ctrl-row"><span>TOGGLE ZOOM LOCK</span><kbd>E</kbd></div>      <div class="ctrl-row"><span>MENU / PAUSE</span><kbd>ESC</kbd></div>    </div>    <div class="menu-btns">      <button id="btn-play" class="btn primary" type="button">PLAY</button>      <button id="btn-restart" class="btn" type="button" style="display:none">RESTART</button>    </div>    <div id="ov-hint">PRESS ENTER OR CLICK PLAY TO START</div>  </div></div><script type="module">const SCENE_WGSL="struct Light{posRadius:vec4<f32>,dirCos:vec4<f32>,colorInt:vec4<f32>,shadowVP:mat4x4<f32>,atlasRect:vec4<f32>,};struct FrameUniform{vp:mat4x4<f32>,invVP:mat4x4<f32>,camPosTime:vec4<f32>,muzzlePosInt:vec4<f32>,fogParams:vec4<f32>,lights:array<Light,8>,};struct ShadowUniform{vp:mat4x4<f32>,};struct GunUniform{mvp:mat4x4<f32>,model:mat4x4<f32>,};struct ZombieInst{tint:vec4<f32>,cloth:vec4<f32>,};@group(0)@binding(0)var<uniform> frame:FrameUniform;@group(0)@binding(1)var shadowTex:texture_depth_2d;@group(0)@binding(2)var shadowSamp:sampler_comparison;@group(1)@binding(0)var<uniform> shLight:ShadowUniform;@group(2)@binding(0)var<storage,read> zBones:array<mat4x4<f32>>;@group(2)@binding(1)var<storage,read> zInsts:array<ZombieInst>;@group(3)@binding(0)var<uniform> gunU:GunUniform;fn unpackColor(c:u32)-> vec3<f32>{return vec3<f32>(f32((c >> 16u)& 255u),f32((c >> 8u)& 255u),f32(c & 255u))/ 255.0;}fn unpackMatId(c:u32)-> u32{return(c >> 24u)& 255u;}fn hash21(p:vec2<f32>)-> f32{var p3 = fract(vec3<f32>(p.x,p.y,p.x)* 0.1031);p3 += dot(p3,p3.yzx + 33.33);return fract((p3.x + p3.y)* p3.z);}fn noise2(p:vec2<f32>)-> f32{let i = floor(p);let f = fract(p);let u = f * f *(3.0 - 2.0 * f);return mix(mix(hash21(i),hash21(i + vec2<f32>(1.0,0.0)),u.x),mix(hash21(i + vec2<f32>(0.0,1.0)),hash21(i + vec2<f32>(1.0,1.0)),u.x),u.y);}fn fbm2(p:vec2<f32>)-> f32{var v = 0.0;v += 0.55 * noise2(p);v += 0.30 * noise2(p * 2.07 + 13.1);v += 0.15 * noise2(p * 4.19 + 27.7);return v;}fn fresnelSchlick(cosTheta:f32,F0:vec3<f32>)-> vec3<f32>{return F0 +(1.0 - F0)* pow(clamp(1.0 - cosTheta,0.0,1.0),5.0);}fn pbrDirect(N:vec3<f32>,V:vec3<f32>,L:vec3<f32>,albedo:vec3<f32>,rough:f32,metal:f32,wrap:f32,sssTint:vec3<f32>)-> vec3<f32>{let NdotL = dot(N,L);let diffNdotL = clamp((NdotL + wrap)/(1.0 + wrap),0.0,1.0);let strictNdotL = max(NdotL,0.0);let NdotV = max(dot(N,V),0.001);let H = normalize(V + L);let NdotH = max(dot(N,H),0.0);let VdotH = max(dot(V,H),0.0);let a = max(rough * rough,0.002);let a2 = a * a;let denom = NdotH * NdotH *(a2 - 1.0)+ 1.0;let D = a2 /(3.14159265 * denom * denom + 1e-5);let k =(rough + 1.0)*(rough + 1.0)* 0.125;let Gv = NdotV /(NdotV *(1.0 - k)+ k);let Gl = strictNdotL /(strictNdotL *(1.0 - k)+ k);let G = Gv * Gl;let F0 = mix(vec3<f32>(0.04),albedo,metal);let F = fresnelSchlick(VdotH,F0);let specScale = 1.0 -(1.0 - metal)* smoothstep(0.68,0.96,rough)* 0.97;let spec =((D * G * F)/(4.0 * NdotV * strictNdotL + 0.001))* specScale;let kD =(1.0 - F)*(1.0 - metal);var diff = kD * albedo *(1.0 / 3.14159265)* diffNdotL;if(wrap > 0.05){let wrapMask = clamp(diffNdotL - strictNdotL,0.0,1.0);diff += sssTint * wrapMask * 0.18;}return diff + spec * strictNdotL;}fn ignWorld(xy:vec2<f32>)-> f32{return fract(52.9829189 * fract(dot(xy,vec2<f32>(0.06711056,0.00583715))));}fn sampleShadow(li:u32,worldPos:vec3<f32>,N:vec3<f32>,Ldir:vec3<f32>)-> f32{let lt = frame.lights[li];let biasPos = worldPos + N * 0.022;let clip = lt.shadowVP * vec4<f32>(biasPos,1.0);if(clip.w <= 0.001){return 1.0;}let ndc = clip.xyz / clip.w;let uv = vec2<f32>(ndc.x * 0.5 + 0.5,0.5 - ndc.y * 0.5);let d = ndc.z;let edgeDist = min(min(uv.x,1.0 - uv.x),min(uv.y,1.0 - uv.y));if(edgeDist <= 0.004 || d <= 0.0 || d >= 1.0){return 1.0;}let edgeFade = smoothstep(0.004,0.060,edgeDist);let atlasUV = lt.atlasRect.xy + uv * lt.atlasRect.zw;let texel = lt.atlasRect.zw *(0.85 / 512.0);let slopeBias = clamp(0.00016 *(1.0 - abs(dot(N,Ldir)))+ 0.00006,0.00006,0.00032);let refD = d - slopeBias;var sum = textureSampleCompareLevel(shadowTex,shadowSamp,atlasUV + vec2<f32>(-0.7,-0.7)* texel,refD);sum += textureSampleCompareLevel(shadowTex,shadowSamp,atlasUV + vec2<f32>(0.7,-0.7)* texel,refD);sum += textureSampleCompareLevel(shadowTex,shadowSamp,atlasUV + vec2<f32>(-0.7,0.7)* texel,refD);sum += textureSampleCompareLevel(shadowTex,shadowSamp,atlasUV + vec2<f32>(0.7,0.7)* texel,refD);return mix(1.0,sum * 0.25,edgeFade);}fn evalStreetLights(worldPos:vec3<f32>,N:vec3<f32>,V:vec3<f32>,albedo:vec3<f32>,rough:f32,metal:f32,wrap:f32,sssTint:vec3<f32>,fragXY:vec2<f32>)-> vec3<f32>{let hemi = mix(vec3<f32>(0.028,0.032,0.042),vec3<f32>(0.056,0.064,0.084),N.y * 0.5 + 0.5);var total = albedo * hemi *(1.0 - metal * 0.40);let Lmoon1 = normalize(vec3<f32>(0.36,0.84,0.40));let Lmoon2 = normalize(vec3<f32>(-0.48,0.72,-0.35));let moonVis = 0.45 + 0.55 * max(N.y * 0.5 + 0.5,0.0);let fill1 = max((dot(N,Lmoon1)+ 0.35)/ 1.35,0.0);let fill2 = max((dot(N,Lmoon2)+ 0.35)/ 1.35,0.0);total += albedo *(vec3<f32>(0.026,0.030,0.040)* fill1 + vec3<f32>(0.016,0.019,0.026)* fill2)* moonVis;for(var i:u32 = 0u;i < 8u;i = i + 1u){let lt = frame.lights[i];let toL = lt.posRadius.xyz - worldPos;let rad = lt.posRadius.w;if(abs(toL.z)> rad || abs(toL.x)> rad){continue;}let dist2 = dot(toL,toL);if(dist2 < rad * rad){let dist = sqrt(dist2);let L = toL / max(dist,1e-4);let cosSpot = dot(-L,lt.dirCos.xyz);let spot = pow(clamp((cosSpot - 0.30)/ 0.70,0.0,1.0),1.65);let cone = max(spot,0.08 * smoothstep(5.5,1.5,dist));let normD = clamp(1.0 - dist2 /(rad * rad),0.0,1.0);let atten =(normD * normD)/(1.0 + 0.12 * dist2);if(cone * atten < 0.004){continue;}var sh = sampleShadow(i,worldPos,N,L);if(wrap > 0.30){sh = mix(0.62,1.0,sh);}let radiance = lt.colorInt.rgb *(lt.colorInt.w * atten * cone * sh);total += pbrDirect(N,V,L,albedo,rough,metal,wrap,sssTint)* radiance;}}if(abs(worldPos.z)> 52.0){let ez = select(74.6,-74.6,worldPos.z < 0.0);for(var b:u32 = 0u;b < 2u;b = b + 1u){let ex = select(-10.5,10.5,b == 1u);let bPos = vec3<f32>(ex,6.45,ez);let toB = bPos - worldPos;let d2 = dot(toB,toB);if(d2 < 625.0){let d = sqrt(d2);let Lb = toB / max(d,1e-4);let nd = clamp(1.0 - d2 / 625.0,0.0,1.0);let bCone = smoothstep(0.18,0.65,-Lb.y);let bAtten =(nd * nd)/(1.0 + 0.14 * d2);total += pbrDirect(N,V,Lb,albedo,rough,metal,wrap,sssTint)* vec3<f32>(1.0,0.74,0.44)*(25.0 * bAtten *(0.30 + 0.70 * bCone));}}}if(frame.muzzlePosInt.w > 0.01){let toM = frame.muzzlePosInt.xyz - worldPos;let mDist2 = dot(toM,toM);if(mDist2 < 144.0){let mDist = sqrt(mDist2);let Lm = toM / max(mDist,1e-4);let mAtten = frame.muzzlePosInt.w /(1.0 + 0.35 * mDist2);let mRad = vec3<f32>(1.0,0.62,0.25)* mAtten;total += pbrDirect(N,V,Lm,albedo,rough,metal,wrap,sssTint)* mRad;}}return total;}fn applyFogAndVolumetrics(litColor:vec3<f32>,worldPos:vec3<f32>,isSky:bool)-> vec3<f32>{let camPos = frame.camPosTime.xyz;let ray = worldPos - camPos;let rawDist = length(ray);let dir = ray / max(rawDist,1e-4);let dist = select(rawDist,115.0,isSky);let avgY = max(0.0,mix(camPos.y,worldPos.y,0.55));let fogDensity = frame.fogParams.x;let sigma = fogDensity *(0.62 + 0.62 * exp(-avgY * frame.fogParams.y));let transmittance = exp(-sigma * dist);let horizonGlow = exp(-abs(dir.y)* 9.0)* 0.008;let fogColor = vec3<f32>(0.010,0.015,0.025)+ vec3<f32>(0.009,0.013,0.020)* horizonGlow;var vol = vec3<f32>(0.0);let maxT = min(dist,92.0);for(var i:u32 = 0u;i < 8u;i = i + 1u){let lt = frame.lights[i];let conePos = lt.posRadius.xyz + lt.dirCos.xyz * 2.8;let oc = camPos - conePos;let b = dot(oc,dir);let c = dot(oc,oc)+ 1.25;let dRay2 = c - b * b;if(dRay2 > 420.0 || maxT + b < -20.0){continue;}let h = sqrt(max(dRay2,0.08));let integral =(atan((maxT + b)/ h)- atan(b / h))/ h;let t0 = clamp(-b - 1.2,0.0,maxT);let t1 = clamp(-b + 2.4,0.0,maxT);let vP0 =(camPos + dir * t0)- lt.posRadius.xyz;let vP1 =(camPos + dir * t1)- lt.posRadius.xyz;let d0 = sqrt(max(dot(vP0,vP0),1e-4));let d1 = sqrt(max(dot(vP1,vP1),1e-4));let cone0 = smoothstep(lt.dirCos.w - 0.56,lt.dirCos.w + 0.48,dot(vP0,lt.dirCos.xyz)/ d0);let cone1 = smoothstep(lt.dirCos.w - 0.56,lt.dirCos.w + 0.48,dot(vP1,lt.dirCos.xyz)/ d1);let cone = 0.5 *(cone0 + cone1);let radFade = 0.5 *(smoothstep(lt.posRadius.w * 1.12,0.0,d0)+ smoothstep(lt.posRadius.w * 1.12,0.0,d1));let tMid = 0.5 *(t0 + t1);let lRay = normalize(conePos - camPos);let phase = 0.22 / max(1.0 - 0.45 * dot(dir,lRay),0.24);let fogAtten = exp(-sigma * tMid * 0.78);vol += lt.colorInt.rgb *(lt.colorInt.w * integral *(0.00175 * cone + 0.00038)* radFade * fogAtten * phase);}vol *=(0.95 + 0.10 * ignWorld(worldPos.xz * 3.7 + camPos.xy));if(frame.muzzlePosInt.w > 0.05){let ocM = camPos - frame.muzzlePosInt.xyz;let bM = dot(ocM,dir);let cM = dot(ocM,ocM)+ 0.4;let hM = sqrt(max(cM - bM * bM,0.05));let intM =(atan((min(dist,12.0)+ bM)/ hM)- atan(bM / hM))/ hM;vol += vec3<f32>(1.0,0.65,0.30)*(frame.muzzlePosInt.w * 0.012 * intM);}return litColor * transmittance + fogColor *(1.0 - transmittance)+ vol;}struct ShadowOut{@builtin(position)pos:vec4<f32>,};@vertex fn vs_shadow_world(@location(0)pos:vec3<f32>,@location(1)norm:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)matCol:u32)-> ShadowOut{var out:ShadowOut;out.pos = shLight.vp * vec4<f32>(pos,1.0);return out;}@vertex fn vs_shadow_zombie(@builtin(instance_index)inst:u32,@location(0)pos:vec3<f32>,@location(1)norm:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)jointsPacked:u32,@location(4)weightsPacked:u32,@location(5)partId:u32)-> ShadowOut{let j0 = jointsPacked & 255u;let j1 =(jointsPacked >> 8u)& 255u;let w0 = f32(weightsPacked & 255u)/ 255.0;let w1 = 1.0 - w0;let base = inst * 13u;let m0 = zBones[base + j0];let m1 = zBones[base + j1];let wPos =(m0 * vec4<f32>(pos,1.0))* w0 +(m1 * vec4<f32>(pos,1.0))* w1;var out:ShadowOut;out.pos = shLight.vp * wPos;return out;}struct WorldOut{@builtin(position)pos:vec4<f32>,@location(0)worldPos:vec3<f32>,@location(1)normal:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)@interpolate(flat)matCol:u32,};@vertex fn vs_world(@location(0)pos:vec3<f32>,@location(1)norm:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)matCol:u32)-> WorldOut{var out:WorldOut;out.pos = frame.vp * vec4<f32>(pos,1.0);out.worldPos = pos;out.normal = norm;out.uv = uv;out.matCol = matCol;return out;}@fragment fn fs_world(in:WorldOut)-> @location(0)vec4<f32>{let fwUV = max(length(fwidth(in.uv)),1e-4);let fwWP = max(length(fwidth(in.worldPos.xz)),1e-4);let fwX = max(fwidth(in.worldPos.x),0.002);let fwZ = max(fwidth(in.worldPos.z),0.002);let fwN = length(fwidth(in.normal));let matId = unpackMatId(in.matCol);var albedo = pow(unpackColor(in.matCol),vec3<f32>(2.2));var rough = 0.72;var metal = 0.0;var N = normalize(in.normal);var emissive = vec3<f32>(0.0);if(matId == 0u){let aaG = 1.0 - smoothstep(0.02,0.16,fwWP);let grit =(noise2(in.worldPos.xz * 48.0)- 0.5)* 0.30 * aaG;let medG =(noise2(in.worldPos.xz * 6.5)- 0.5)* 0.18 *(1.0 - smoothstep(0.06,0.32,fwWP));let tarSeam =(1.0 - smoothstep(0.0,0.020 + fwWP * 0.4,abs(fract(in.worldPos.z * 0.095 + medG * 0.25)- 0.5)))* aaG;let curbDirt = smoothstep(5.4,7.5,abs(in.worldPos.x))* 0.22;let track = exp(-pow(abs(abs(in.worldPos.x)- 2.9)* 1.15,2.0))* 0.22;albedo = albedo *(1.0 + grit + medG - curbDirt - track * 0.16 - tarSeam * 0.28);rough = clamp(mix(0.90,0.78,track + medG * 0.30)+ grit * 0.20,0.76,0.96);N = normalize(N + vec3<f32>(grit * 0.26,0.0,-grit * 0.24)* aaG);let wear = 0.90 + 0.10 * grit;let dLine = abs(abs(in.worldPos.x)- 0.15);let fwLine = max(fwX,0.008);let lineFade = 1.0 - smoothstep(0.03,0.20,fwWP);let yMask =(1.0 - smoothstep(0.052 - fwLine * 1.15,0.052 + fwLine * 1.15,dLine))*(1.0 - smoothstep(55.4,56.0,abs(in.worldPos.z)))* lineFade;let cwBar = abs(fract((in.worldPos.x + 6.75)/ 1.35)* 1.35 - 0.675);let cwFade = 1.0 - smoothstep(0.05,0.32,fwWP);let cwMask =(1.0 - smoothstep(0.275 - fwLine * 1.05,0.275 + fwLine * 1.05,cwBar))*(1.0 - smoothstep(1.10 - fwZ * 0.95,1.10 + fwZ * 0.95,abs(abs(in.worldPos.z)- 62.0)))*(1.0 - smoothstep(6.2,6.5,abs(in.worldPos.x)))* cwFade;let yCol = vec3<f32>(0.28,0.18,0.038)*(0.90 + grit * 0.8);let wCol = vec3<f32>(0.24,0.25,0.27)*(0.90 + grit * 0.8);albedo = mix(albedo,yCol,yMask * wear);albedo = mix(albedo,wCol,cwMask * wear);rough = mix(rough,0.78,max(yMask,cwMask)* wear);}else if(matId == 1u){let aaJ = 1.0 - smoothstep(0.03,0.16,fwUV);let gx = abs(fract(in.worldPos.x * 0.5)- 0.5);let gz = abs(fract(in.worldPos.z * 0.45)- 0.5);let joint =(1.0 - smoothstep(0.0,0.008 + fwWP * 0.35,min(gx,gz)))* aaJ;let cNoise =(noise2(in.worldPos.xz * 2.2)- 0.5)* 0.10;let speck =(noise2(in.worldPos.xz * 9.0)- 0.5)* 0.11 * aaJ;albedo = albedo *(1.0 + speck + cNoise - joint * 0.28);rough = 0.84;}else if(matId == 2u){let uvB = in.uv * vec2<f32>(3.2,6.4);let fwB = fwUV * 4.5;let aaB = 1.0 - smoothstep(0.18,0.65,fwB);let row = floor(uvB.y);let fx = fract(uvB.x + 0.5 *(row - 2.0 * floor(row * 0.5)));let fy = fract(uvB.y);let mortar = max(1.0 - smoothstep(0.0,0.08 + fwB * 0.4,min(fx,1.0 - fx)),1.0 - smoothstep(0.0,0.10 + fwB * 0.4,min(fy,1.0 - fy)))* aaB;let bVar =(hash21(vec2<f32>(floor(uvB.x + 0.5 *(row - 2.0 * floor(row * 0.5))),row))- 0.5)* 0.22 * aaB;albedo = mix(albedo *(1.0 + bVar),vec3<f32>(0.18,0.17,0.16),mortar * 0.75);rough = mix(0.86,0.94,mortar);}else if(matId == 3u){let uvS = in.uv.y * 4.0;let fwS = fwUV * 4.0;let aaS = 1.0 - smoothstep(0.05,0.22,fwS);let lap = fract(uvS);let shadowGroove = smoothstep(0.0,0.20 + fwS * 0.5,lap);albedo *= mix(1.0,0.85 + 0.15 * shadowGroove,aaS);N = normalize(N + vec3<f32>(0.0,(0.09 - lap * 0.11)* aaS,0.0));rough = 0.78;}else if(matId == 4u){let uvR = in.uv * vec2<f32>(2.8,4.5);let fwR = fwUV * 3.8;let aaR = 1.0 - smoothstep(0.15,0.60,fwR);let row = floor(uvR.y);let fx = fract(uvR.x + 0.5 *(row - 2.0 * floor(row * 0.5)));let fy = fract(uvR.y);let gap = max(1.0 - smoothstep(0.0,0.06 + fwR * 0.3,min(fx,1.0 - fx)),1.0 - smoothstep(0.0,0.09 + fwR * 0.3,fy))* aaR;albedo *=(1.0 - gap * 0.38);rough = 0.88;}else if(matId == 5u){let aaW = 1.0 - smoothstep(0.05,0.22,fwUV);let curtain = smoothstep(0.24,0.56,abs(fract(in.uv.x * 1.15)- 0.5))*(0.7 + 0.3 * sin(in.uv.y * 12.0));albedo = mix(vec3<f32>(0.010,0.015,0.024),vec3<f32>(0.062,0.066,0.078),curtain * 0.50 * aaW);rough = 0.04;metal = 0.32;}else if(matId == 6u){let uvW = in.uv.x * 4.2;let fwW = fwUV * 4.2;let aaW = 1.0 - smoothstep(0.06,0.26,fwW);let pEdge = min(fract(uvW),1.0 - fract(uvW));let plankGap =(1.0 - smoothstep(0.0,0.06 + fwW * 0.35,pEdge))* aaW;let pTint =(hash21(vec2<f32>(floor(uvW),floor(in.worldPos.x * 0.5)))- 0.5)* 0.18 * aaW;albedo = albedo *(1.0 + pTint - plankGap * 0.42);rough = 0.84;}else if(matId == 7u){rough = 0.18;metal = 0.38;}else if(matId == 8u){rough = 0.84;}else if(matId == 9u){rough = 0.78;metal = 0.38;}else if(matId == 10u){emissive = vec3<f32>(8.2,6.0,3.2);rough = 0.2;}else if(matId == 11u){let aaG = 1.0 - smoothstep(0.08,0.35,fwWP);let leaf =(noise2(in.worldPos.xz * 9.5 + in.worldPos.y * 7.2)- 0.5)* 0.52 * aaG;albedo *=(1.0 + leaf);if(in.worldPos.y > 1.8){N = normalize(N + vec3<f32>(leaf * 0.4,0.0,-leaf * 0.4));}rough = 0.92;}else if(matId == 12u){let wear =(noise2(in.worldPos.xz * 7.0)- 0.5)* 0.22;albedo *=(0.88 + wear);rough = 0.78;}else if(matId == 13u){rough = 0.14;metal = 0.45;}else if(matId == 14u){rough = 0.72;}rough = clamp(max(rough,0.12 + fwN * 0.58),0.12,0.98);let V = normalize(frame.camPosTime.xyz - in.worldPos);var lit = emissive;if(matId != 10u){lit += evalStreetLights(in.worldPos,N,V,albedo,rough,metal,0.0,vec3<f32>(0.0),in.pos.xy);if(matId == 5u || matId == 7u || matId == 13u){let R = reflect(-V,N);let skyUp = smoothstep(-0.12,0.65,R.y);let fres = 0.05 + 0.95 * pow(1.0 - max(dot(N,V),0.0),4.0);let envSky = mix(vec3<f32>(0.020,0.025,0.036),vec3<f32>(0.068,0.088,0.132),skyUp);let horizGlow = exp(-abs(R.y)* 5.5)* vec3<f32>(0.075,0.055,0.032)*(0.5 + 0.5 * sin(R.x * 5.0 + R.z * 4.0));lit +=(envSky + horizGlow)* fres * select(0.55,1.35,matId == 5u);}}let fogged = applyFogAndVolumetrics(lit,in.worldPos,false);return vec4<f32>(fogged,1.0);}struct ZombieOut{@builtin(position)pos:vec4<f32>,@location(0)worldPos:vec3<f32>,@location(1)normal:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)localPos:vec3<f32>,@location(4)@interpolate(flat)partId:u32,@location(5)@interpolate(flat)instId:u32,};@vertex fn vs_zombie(@builtin(instance_index)inst:u32,@location(0)pos:vec3<f32>,@location(1)norm:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)jointsPacked:u32,@location(4)weightsPacked:u32,@location(5)partId:u32)-> ZombieOut{let j0 = jointsPacked & 255u;let j1 =(jointsPacked >> 8u)& 255u;let w0 = f32(weightsPacked & 255u)/ 255.0;let w1 = 1.0 - w0;let base = inst * 13u;let m0 = zBones[base + j0];let m1 = zBones[base + j1];let wPos =(m0 * vec4<f32>(pos,1.0))* w0 +(m1 * vec4<f32>(pos,1.0))* w1;let wNrm =(m0 * vec4<f32>(norm,0.0))* w0 +(m1 * vec4<f32>(norm,0.0))* w1;var out:ZombieOut;out.pos = frame.vp * wPos;out.worldPos = wPos.xyz;out.normal = normalize(wNrm.xyz);out.uv = uv;out.localPos = pos;out.partId = partId;out.instId = inst;return out;}@fragment fn fs_zombie(in:ZombieOut)-> @location(0)vec4<f32>{let fwUV = max(length(fwidth(in.uv)),1e-4);let fwN = length(fwidth(in.normal));let inst = zInsts[in.instId];var N = normalize(in.normal);let V = normalize(frame.camPosTime.xyz - in.worldPos);let aaTex = 1.0 - smoothstep(0.05,0.30,fwUV);let seed = f32(in.instId)* 3.7;let mottle = fbm2(in.localPos.xy * 18.0 + vec2<f32>(seed,in.localPos.z * 14.0));let mottleDx = fbm2(in.localPos.xy * 18.0 + vec2<f32>(seed + 0.14,in.localPos.z * 14.0))- mottle;let grime = smoothstep(0.45,0.78,mottle)* aaTex;if(in.partId <= 2u){N = normalize(N + vec3<f32>(mottleDx,(noise2(in.uv * 24.0)- 0.5)* 0.12,-mottleDx)*(0.28 * aaTex));}var albedo = inst.tint.rgb;var rough = 0.72;var wrap = 0.42;var sss = vec3<f32>(0.26,0.13,0.09);var emissive = vec3<f32>(0.0);if(in.partId == 0u){let veins = smoothstep(0.68,0.86,abs(fbm2(in.localPos.xy * 26.0 + vec2<f32>(seed,in.localPos.z * 22.0))- 0.5)* 2.0)* aaTex;albedo = mix(albedo,albedo * vec3<f32>(0.46,0.53,0.42),grime * 0.62);albedo = mix(albedo,vec3<f32>(0.08,0.10,0.09),veins * 0.30);var hairCov = 0.0;if(in.localPos.y > 1.54){let hairWave = sin(in.localPos.x * 34.0)* 0.012 + cos(in.localPos.z * 28.0)* 0.010;let topMask = smoothstep(1.732 + hairWave,1.772 + hairWave,in.localPos.y);let backMask = smoothstep(-0.018,-0.060,in.localPos.z)* smoothstep(1.57,1.67,in.localPos.y);hairCov = clamp(max(topMask,backMask),0.0,0.94);let strand =(noise2(in.localPos.xz * 42.0 + in.localPos.y * 20.0)- 0.5)* 0.28 * aaTex;albedo = mix(albedo,vec3<f32>(0.018,0.015,0.013)*(1.0 + strand),hairCov);if(in.localPos.z > 0.035){let eyeProx = min(length(in.localPos.xy - vec2<f32>(-0.034,1.670)),length(in.localPos.xy - vec2<f32>(0.034,1.670)));let bruise = smoothstep(0.016,0.006,eyeProx);albedo = mix(albedo,vec3<f32>(0.085,0.052,0.050),bruise * 0.45 *(1.0 - hairCov));}}let handGore = smoothstep(0.95,0.78,in.localPos.y)* step(1.48,2.5 - in.localPos.y);let goreN = fbm2(vec2<f32>(in.localPos.x * 26.0 + seed,in.localPos.y * 8.5 + in.localPos.z * 14.0));let streak = smoothstep(0.56,0.65,goreN)* inst.tint.w * aaTex;let blood = clamp(streak *(handGore + 0.14)+ handGore * 0.45,0.0,1.0)*(1.0 - hairCov);albedo = mix(albedo,vec3<f32>(0.095,0.012,0.012),blood * 0.78);rough = max(mix(0.84,0.42,blood),hairCov * 0.99);}else if(in.partId == 1u){let weave =(noise2(in.uv * 54.0)- 0.5)* 0.20 * aaTex;let fold = sin(in.uv.x * 26.0 + mottle * 3.5)* 0.11 * aaTex;albedo = inst.cloth.rgb *(1.0 + weave + fold - grime * 0.38);let goreN = fbm2(vec2<f32>(in.localPos.x * 19.0 + seed,in.localPos.y * 6.5));let streak = smoothstep(0.58,0.67,goreN)* inst.tint.w * aaTex;albedo = mix(albedo,vec3<f32>(0.085,0.010,0.010),streak * 0.78);rough = 0.94;wrap = 0.24;}else if(in.partId == 2u){let pantsIdx = in.instId % 4u;var pBase = vec3<f32>(0.085,0.105,0.145);if(pantsIdx == 1u){pBase = vec3<f32>(0.095,0.105,0.075);}else if(pantsIdx == 2u){pBase = vec3<f32>(0.080,0.082,0.088);}else if(pantsIdx == 3u){pBase = vec3<f32>(0.125,0.108,0.082);}let weave =(noise2(in.uv * 40.0)- 0.5)* 0.16 * aaTex;let cuffMud = smoothstep(0.32,0.14,in.localPos.y);albedo = pBase *(1.0 + weave - grime * 0.30);albedo = mix(albedo,vec3<f32>(0.045,0.040,0.035),cuffMud * 0.45);rough = 0.95;wrap = 0.22;}else if(in.partId == 3u){let eyeC = vec2<f32>(select(-0.036,0.036,in.localPos.x > 0.0),1.684);let pupil = smoothstep(0.011,0.0048,length(in.localPos.xy - eyeC));albedo = mix(vec3<f32>(0.22,0.19,0.16),vec3<f32>(0.015,0.015,0.015),pupil);rough = 0.18;wrap = 0.45;}else if(in.partId == 4u){albedo = vec3<f32>(0.065,0.018,0.018);rough = 0.45;wrap = 0.28;}else if(in.partId == 6u){albedo = vec3<f32>(0.38,0.34,0.27);rough = 0.40;wrap = 0.35;}else if(in.partId == 7u){let strand =(noise2(in.localPos.xz * 52.0 + in.localPos.y * 26.0)- 0.5)* 0.34 * aaTex;let hairVar = in.instId % 4u;var hCol = vec3<f32>(0.015,0.013,0.011);if(hairVar == 1u){hCol = vec3<f32>(0.028,0.022,0.016);}else if(hairVar == 2u){hCol = vec3<f32>(0.036,0.035,0.034);}else if(hairVar == 3u){hCol = mix(albedo * 0.72,vec3<f32>(0.020,0.018,0.016),smoothstep(-0.04,0.04,-in.localPos.z));}albedo = hCol *(1.0 + strand);rough = 0.98;wrap = 0.15;}else{if(in.localPos.y > 0.5){let isBuckle = step(abs(in.localPos.x),0.032)* step(0.075,in.localPos.z);albedo = mix(vec3<f32>(0.028,0.020,0.016),vec3<f32>(0.18,0.15,0.09),isBuckle);rough = mix(0.68,0.32,isBuckle);}else{let isSole = step(in.localPos.y,0.028);let scuff =(noise2(in.localPos.xz * 26.0)- 0.5)* 0.18;albedo = mix(vec3<f32>(0.016,0.014,0.013)*(1.0 + scuff),vec3<f32>(0.008,0.008,0.009),isSole);rough = mix(0.62,0.90,isSole);}wrap = 0.12;}if(inst.cloth.w > 1.01){emissive += vec3<f32>(0.35,0.05,0.04)*(inst.cloth.w - 1.0);}if(in.partId != 0u){sss = vec3<f32>(0.0);}let effWrap = select(wrap,max(wrap,0.62),in.partId == 0u);rough = clamp(max(rough,0.12 + fwN * 0.45),0.12,0.98);let rimZ = pow(1.0 - max(dot(N,V),0.0),3.0);let zHemi = mix(vec3<f32>(0.045,0.052,0.068),vec3<f32>(0.050,0.058,0.078),N.y * 0.5 + 0.5)+ vec3<f32>(0.028,0.034,0.048)* rimZ;var lit = emissive + albedo * zHemi + evalStreetLights(in.worldPos,N,V,albedo,rough,0.0,effWrap,sss,in.pos.xy);let fogged = applyFogAndVolumetrics(lit,in.worldPos,false);return vec4<f32>(fogged,1.0);}struct SkyOut{@builtin(position)pos:vec4<f32>,@location(0)ndc:vec2<f32>,};@vertex fn vs_sky(@builtin(vertex_index)vid:u32)-> SkyOut{var p = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));var out:SkyOut;let xy = p[vid];out.pos = vec4<f32>(xy,0.99999,1.0);out.ndc = xy;return out;}@fragment fn fs_sky(in:SkyOut)-> @location(0)vec4<f32>{let farClip = frame.invVP * vec4<f32>(in.ndc,1.0,1.0);let farWorld = farClip.xyz / farClip.w;let dir = normalize(farWorld - frame.camPosTime.xyz);let up = clamp(dir.y,0.0,1.0);let cloudUV = dir.xz /(abs(dir.y)+ 0.24);let cShift = vec2<f32>(0.02 * frame.camPosTime.w,0.0);let cloud = noise2(cloudUV * 1.6 + cShift)* 0.46 + noise2(cloudUV * 4.5 + cShift)* 0.22;let skyBase = mix(vec3<f32>(0.011,0.016,0.027),vec3<f32>(0.008,0.012,0.021),pow(up,0.68))*(0.62 + cloud * 1.15);let fogged = applyFogAndVolumetrics(skyBase,frame.camPosTime.xyz + dir * 115.0,true);return vec4<f32>(fogged,1.0);}@vertex fn vs_gun(@location(0)pos:vec3<f32>,@location(1)norm:vec3<f32>,@location(2)uv:vec2<f32>,@location(3)matCol:u32)-> WorldOut{var out:WorldOut;out.pos = gunU.mvp * vec4<f32>(pos,1.0);out.worldPos =(gunU.model * vec4<f32>(pos,1.0)).xyz;out.normal = normalize((gunU.model * vec4<f32>(norm,0.0)).xyz);out.uv = uv;out.matCol = matCol;return out;}@fragment fn fs_gun(in:WorldOut)-> @location(0)vec4<f32>{let fwN = length(fwidth(in.normal));let matId = unpackMatId(in.matCol);var albedo = pow(unpackColor(in.matCol),vec3<f32>(2.2));if(matId == 10u){return vec4<f32>(2.6,0.16,0.10,1.0);}var N = normalize(in.normal);let V = normalize(frame.camPosTime.xyz - in.worldPos);let brush =(noise2(vec2<f32>(in.uv.x * 16.0,in.uv.y * 95.0))- 0.5)* 0.08;let stipple =(noise2(in.uv * 85.0)- 0.5)* 0.14;let texMod = select(stipple,brush,matId == 9u);albedo *=(1.0 + texMod);N = normalize(N + vec3<f32>(texMod * 0.35,texMod * 0.20,0.0));let isMetal =(matId == 9u);let baseRough = select(select(0.84,0.62,matId == 8u),0.28,isMetal);let rough = clamp(max(baseRough,0.12 + fwN * 0.35),0.12,0.92);let metal = select(0.08,0.85,isMetal);let fres = pow(1.0 - max(dot(N,V),0.0),4.0);let rimKey = max(dot(N,normalize(vec3<f32>(-0.35,0.80,0.45))),0.0);let gunBounce = albedo *(vec3<f32>(0.018,0.022,0.030)+ vec3<f32>(0.032,0.038,0.048)* rimKey)+ vec3<f32>(0.024,0.030,0.044)* fres * select(0.14,0.72,isMetal);let lit = gunBounce + evalStreetLights(in.worldPos,N,V,albedo,rough,metal,0.15,vec3<f32>(0.0),in.pos.xy);return vec4<f32>(lit,1.0);}@fragment fn fs_gun_glass(in:WorldOut)-> @location(0)vec4<f32>{let N = normalize(in.normal);let V = normalize(frame.camPosTime.xyz - in.worldPos);let fres = pow(1.0 - abs(dot(N,V)),3.0);let glint = smoothstep(0.76,0.99,in.uv.x * 0.65 + in.uv.y * 0.65);let col = vec3<f32>(0.008,0.028,0.040)*(fres * 0.8 + glint * 0.55);return vec4<f32>(col,0.012 + fres * 0.04 + glint * 0.08);}struct DecalOut{@builtin(position)pos:vec4<f32>,@location(0)uv:vec2<f32>,@location(1)alpha:f32,};@vertex fn vs_shadow_decal(@builtin(vertex_index)vid:u32,@builtin(instance_index)inst:u32)-> DecalOut{let corners = array<vec2<f32>,6>(vec2<f32>(-1.0,-1.0),vec2<f32>(1.0,-1.0),vec2<f32>(1.0,1.0),vec2<f32>(-1.0,-1.0),vec2<f32>(1.0,1.0),vec2<f32>(-1.0,1.0));let zi = inst >> 1u;let isR =(inst & 1u)== 1u;let boneIdx = select(10u,12u,isR);let footLocal = vec4<f32>(select(-0.112,0.112,isR),0.015,0.055,1.0);let mFoot = zBones[zi * 13u + boneIdx];let fw = mFoot * footLocal;let q = corners[vid];let wx = fw.x + q.x * 0.15;let wz = fw.z + q.y * 0.20;let onRoad = abs(wx)<= 7.5 && abs(wz)<= 64.0;let crown = select(0.155,0.035 *(1.0 -(wx / 7.5)*(wx / 7.5)),onRoad);let liftFade = clamp(1.0 - max(fw.y - crown,0.0)* 3.2,0.0,1.0);var out:DecalOut;out.pos = frame.vp * vec4<f32>(wx,crown + 0.004,wz,1.0);out.uv = q;out.alpha = liftFade * 0.56;return out;}@fragment fn fs_shadow_decal(in:DecalOut)-> @location(0)vec4<f32>{let r2 = dot(in.uv,in.uv);if(r2 >= 1.0){discard;}let a = pow(1.0 - r2,2.2)* in.alpha;return vec4<f32>(0.0,0.0,0.0,a);}struct FxOut{@builtin(position)pos:vec4<f32>,@location(0)uv:vec2<f32>,@location(1)col:vec4<f32>,};@vertex fn vs_fx(@location(0)pos:vec3<f32>,@location(1)uv:vec2<f32>,@location(2)col:vec4<f32>)-> FxOut{var out:FxOut;out.pos = frame.vp * vec4<f32>(pos,1.0);out.uv = uv;out.col = col;return out;}@fragment fn fs_fx(in:FxOut)-> @location(0)vec4<f32>{let d = length(in.uv * 2.0 - 1.0);let falloff = pow(clamp(1.0 - d,0.0,1.0),1.8);return vec4<f32>(in.col.rgb * falloff,in.col.a * falloff);}";
+const POST_WGSL="struct FrameUniform{vp:mat4x4<f32>,invVP:mat4x4<f32>,camPosTime:vec4<f32>,muzzlePosInt:vec4<f32>,fogParams:vec4<f32>,};@group(0)@binding(0)var srcTex:texture_2d<f32>;@group(0)@binding(1)var srcSamp:sampler;@group(0)@binding(2)var bloomTex:texture_2d<f32>;@group(0)@binding(3)var<uniform> postFrame:FrameUniform;struct PostOut{@builtin(position)pos:vec4<f32>,@location(0)uv:vec2<f32>,};@vertex fn vs_post(@builtin(vertex_index)vid:u32)-> PostOut{var p = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));var out:PostOut;let xy = p[vid];out.pos = vec4<f32>(xy,0.0,1.0);out.uv = vec2<f32>(xy.x * 0.5 + 0.5,0.5 - xy.y * 0.5);return out;}@fragment fn fs_bloom_prefilter(in:PostOut)-> @location(0)vec4<f32>{let ts = 1.0 / vec2<f32>(textureDimensions(srcTex));var c = textureSample(srcTex,srcSamp,in.uv + vec2<f32>(-ts.x,-ts.y)).rgb;c += textureSample(srcTex,srcSamp,in.uv + vec2<f32>(ts.x,-ts.y)).rgb;c += textureSample(srcTex,srcSamp,in.uv + vec2<f32>(-ts.x,ts.y)).rgb;c += textureSample(srcTex,srcSamp,in.uv + vec2<f32>(ts.x,ts.y)).rgb;c *= 0.25;let lum = max(c.r,max(c.g,c.b));let knee = max(lum - 1.35,0.0)/ max(lum,1e-4);return vec4<f32>(c * min(knee,1.0),1.0);}fn tent9(tex:texture_2d<f32>,samp:sampler,uv:vec2<f32>,radius:f32)-> vec3<f32>{let ts = radius / vec2<f32>(textureDimensions(tex));var c = textureSample(tex,samp,uv).rgb * 0.25;c +=(textureSample(tex,samp,uv + vec2<f32>(ts.x,0.0)).rgb + textureSample(tex,samp,uv + vec2<f32>(-ts.x,0.0)).rgb + textureSample(tex,samp,uv + vec2<f32>(0.0,ts.y)).rgb + textureSample(tex,samp,uv + vec2<f32>(0.0,-ts.y)).rgb)* 0.125;c +=(textureSample(tex,samp,uv + vec2<f32>(ts.x,ts.y)).rgb + textureSample(tex,samp,uv + vec2<f32>(-ts.x,ts.y)).rgb + textureSample(tex,samp,uv + vec2<f32>(ts.x,-ts.y)).rgb + textureSample(tex,samp,uv + vec2<f32>(-ts.x,-ts.y)).rgb)* 0.0625;return c;}@fragment fn fs_bloom_blur(in:PostOut)-> @location(0)vec4<f32>{return vec4<f32>(tent9(srcTex,srcSamp,in.uv,1.35),1.0);}@fragment fn fs_bloom_upsample(in:PostOut)-> @location(0)vec4<f32>{let lo = tent9(srcTex,srcSamp,in.uv,1.6);let hi = tent9(bloomTex,srcSamp,in.uv,1.2);return vec4<f32>(lo * 0.65 + hi * 0.45,1.0);}fn aces(x:vec3<f32>)-> vec3<f32>{let a = 2.51;let b = 0.03;let c = 2.43;let d = 0.59;let e = 0.14;return clamp((x *(a * x + b))/(x *(c * x + d)+ e),vec3<f32>(0.0),vec3<f32>(1.0));}fn ign(xy:vec2<f32>)-> f32{return fract(52.9829189 * fract(dot(xy,vec2<f32>(0.06711056,0.00583715))));}fn hash21p(p:vec2<f32>)-> f32{var p3 = fract(vec3<f32>(p.xyx)* 0.1031);p3 += dot(p3,p3.yzx + 33.33);return fract((p3.x + p3.y)* p3.z);}@fragment fn fs_tonemap(in:PostOut)-> @location(0)vec4<f32>{let scene = textureSample(srcTex,srcSamp,in.uv).rgb;let bloom = textureSample(bloomTex,srcSamp,in.uv).rgb;var hdr = scene + bloom * 0.18;hdr *= 1.50;let centered =(in.uv - 0.5)* vec2<f32>(postFrame.fogParams.w,1.0);let r2 = dot(centered,centered);let zoom = postFrame.fogParams.z;let vig = 1.0 - r2 * mix(0.22,0.90,zoom);hdr *= max(vig,0.08);let triFine = ign(in.pos.xy)+ hash21p(in.pos.xy + vec2<f32>(19.7,53.1))- 1.0;let cPos = floor(in.pos.xy * 0.5);let triHalf = ign(cPos)+ hash21p(cPos + vec2<f32>(11.3,37.9))- 1.0;let tri = triFine * 0.60 + triHalf * 0.40;hdr += tri * 0.0046;var col = aces(hdr);let lo = col * 12.92;let hi = 1.055 * pow(max(col,vec3<f32>(0.0)),vec3<f32>(1.0 / 2.4))- 0.055;col = select(hi,lo,col <= vec3<f32>(0.0031308));let luma = dot(col,vec3<f32>(0.299,0.587,0.114));let ditherAmp = mix(3.8,1.4,smoothstep(0.02,0.22,luma))/ 255.0;let dither = tri * ditherAmp;return vec4<f32>(clamp(col + dither,vec3<f32>(0.0),vec3<f32>(1.0)),1.0);}";
+function mat4Identity(m, o = 0) {
+m[o]=1;m[o+1]=0;m[o+2]=0;m[o+3]=0;
+m[o+4]=0;m[o+5]=1;m[o+6]=0;m[o+7]=0;
+m[o+8]=0;m[o+9]=0;m[o+10]=1;m[o+11]=0;
+m[o+12]=0;m[o+13]=0;m[o+14]=0;m[o+15]=1;
+}
+function mat4PerspectiveZO(m, fovy, aspect, near, far) {
+const f = 1.0 / Math.tan(fovy * 0.5);
+const nf = 1.0 / (near - far);
+m[0]=f/aspect; m[1]=0; m[2]=0; m[3]=0;
+m[4]=0; m[5]=f; m[6]=0; m[7]=0;
+m[8]=0; m[9]=0; m[10]=far*nf; m[11]=-1;
+m[12]=0; m[13]=0; m[14]=far*near*nf; m[15]=0;
+}
+function mat4LookAt(m, ex, ey, ez, tx, ty, tz, ux, uy, uz) {
+let zx = ex - tx, zy = ey - ty, zz = ez - tz;
+let len = Math.hypot(zx, zy, zz);
+if (len > 1e-6) { zx /= len; zy /= len; zz /= len; } else { zz = 1; }
+let xx = uy * zz - uz * zy;
+let xy = uz * zx - ux * zz;
+let xz = ux * zy - uy * zx;
+len = Math.hypot(xx, xy, xz);
+if (len > 1e-6) { xx /= len; xy /= len; xz /= len; } else { xx = 1; xy = 0; xz = 0; }
+const yx = zy * xz - zz * xy;
+const yy = zz * xx - zx * xz;
+const yz = zx * xy - zy * xx;
+m[0]=xx; m[1]=yx; m[2]=zx; m[3]=0;
+m[4]=xy; m[5]=yy; m[6]=zy; m[7]=0;
+m[8]=xz; m[9]=yz; m[10]=zz; m[11]=0;
+m[12]=-(xx*ex+xy*ey+xz*ez);
+m[13]=-(yx*ex+yy*ey+yz*ez);
+m[14]=-(zx*ex+zy*ey+zz*ez);
+m[15]=1;
+}
+function mat4Mul(out, oo, a, oa, b, ob) {
+const a00=a[oa],a01=a[oa+1],a02=a[oa+2],a03=a[oa+3];
+const a10=a[oa+4],a11=a[oa+5],a12=a[oa+6],a13=a[oa+7];
+const a20=a[oa+8],a21=a[oa+9],a22=a[oa+10],a23=a[oa+11];
+const a30=a[oa+12],a31=a[oa+13],a32=a[oa+14],a33=a[oa+15];
+for (let c = 0; c < 4; c++) {
+const j = ob + c * 4;
+const b0=b[j],b1=b[j+1],b2=b[j+2],b3=b[j+3];
+const k = oo + c * 4;
+out[k]   = a00*b0 + a10*b1 + a20*b2 + a30*b3;
+out[k+1] = a01*b0 + a11*b1 + a21*b2 + a31*b3;
+out[k+2] = a02*b0 + a12*b1 + a22*b2 + a32*b3;
+out[k+3] = a03*b0 + a13*b1 + a23*b2 + a33*b3;
+}
+}
+function mat4Invert(out, a) {
+const a00=a[0],a01=a[1],a02=a[2],a03=a[3],
+a10=a[4],a11=a[5],a12=a[6],a13=a[7],
+a20=a[8],a21=a[9],a22=a[10],a23=a[11],
+a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10,
+b03=a01*a12-a02*a11, b04=a01*a13-a03*a11, b05=a02*a13-a03*a12,
+b06=a20*a31-a21*a30, b07=a20*a32-a22*a30, b08=a20*a33-a23*a30,
+b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+let det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+if (!det) return false;
+det = 1.0 / det;
+out[0] =( a11*b11-a12*b10+a13*b09)*det; out[1] =(-a01*b11+a02*b10-a03*b09)*det;
+out[2] =( a31*b05-a32*b04+a33*b03)*det; out[3] =(-a21*b05+a22*b04-a23*b03)*det;
+out[4] =(-a10*b11+a12*b08-a13*b07)*det; out[5] =( a00*b11-a02*b08+a03*b07)*det;
+out[6] =(-a30*b05+a32*b02-a33*b01)*det; out[7] =( a20*b05-a22*b02+a23*b01)*det;
+out[8] =( a10*b10-a11*b08+a13*b06)*det; out[9] =(-a00*b10+a01*b08-a03*b06)*det;
+out[10]=( a30*b04-a31*b02+a33*b00)*det; out[11]=(-a20*b04+a21*b02-a23*b00)*det;
+out[12]=(-a10*b09+a11*b07-a12*b06)*det; out[13]=( a00*b09-a01*b07+a02*b06)*det;
+out[14]=(-a30*b03+a31*b01-a32*b00)*det; out[15]=( a20*b03-a21*b01+a22*b00)*det;
+return true;
+}
+const _tmpLoc = new Float32Array(16);
+function mat4Bone(out, oo, parent, po, tx, ty, tz, rx, ry, rz) {
+const cx = Math.cos(rx), sx = Math.sin(rx);
+const cy = Math.cos(ry), sy = Math.sin(ry);
+const cz = Math.cos(rz), sz = Math.sin(rz);
+_tmpLoc[0] = cy * cz;
+_tmpLoc[1] = cy * sz;
+_tmpLoc[2] = -sy;
+_tmpLoc[3] = 0;
+_tmpLoc[4] = sx * sy * cz - cx * sz;
+_tmpLoc[5] = sx * sy * sz + cx * cz;
+_tmpLoc[6] = sx * cy;
+_tmpLoc[7] = 0;
+_tmpLoc[8] = cx * sy * cz + sx * sz;
+_tmpLoc[9] = cx * sy * sz - sx * cz;
+_tmpLoc[10] = cx * cy;
+_tmpLoc[11] = 0;
+_tmpLoc[12] = tx;
+_tmpLoc[13] = ty;
+_tmpLoc[14] = tz;
+_tmpLoc[15] = 1;
+mat4Mul(out, oo, parent, po, _tmpLoc, 0);
+}
+function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
+const vx = ox - cx, vy = oy - cy, vz = oz - cz;
+const b = vx * dx + vy * dy + vz * dz;
+const c = vx * vx + vy * vy + vz * vz - r * r;
+const disc = b * b - c;
+if (disc < 0) return -1;
+const t = -b - Math.sqrt(disc);
+return t >= 0 ? t : -1;
+}
+function rayAABB(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ) {
+let tmin = 0, tmax = 1e6;
+const invX = Math.abs(dx) > 1e-8 ? 1 / dx : 1e8;
+let t1 = (minX - ox) * invX, t2 = (maxX - ox) * invX;
+if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+if (tmin > tmax) return -1;
+const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 1e8;
+t1 = (minY - oy) * invY; t2 = (maxY - oy) * invY;
+if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+if (tmin > tmax) return -1;
+const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 1e8;
+t1 = (minZ - oz) * invZ; t2 = (maxZ - oz) * invZ;
+if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+return tmin <= tmax ? tmin : -1;
+}
+const _posOut = new Float32Array(2);
+function resolveCircleAABBs(px, pz, r, aabbs, count) {
+for (let i = 0; i < count; i++) {
+const o = i * 6;
+const minX = aabbs[o], minZ = aabbs[o + 2], maxX = aabbs[o + 3], maxZ = aabbs[o + 5];
+const cx = px < minX ? minX : (px > maxX ? maxX : px);
+const cz = pz < minZ ? minZ : (pz > maxZ ? maxZ : pz);
+const dx = px - cx, dz = pz - cz;
+const d2 = dx * dx + dz * dz;
+if (d2 < r * r) {
+if (d2 > 1e-8) {
+const d = Math.sqrt(d2);
+const push = (r - d) / d;
+px += dx * push;
+pz += dz * push;
+} else {
+const dl = px - minX, dr = maxX - px, db = pz - minZ, df = maxZ - pz;
+const m = Math.min(dl, dr, db, df);
+if (m === dl) px = minX - r;
+else if (m === dr) px = maxX + r;
+else if (m === db) pz = minZ - r;
+else pz = maxZ + r;
+}
+}
+}
+_posOut[0] = px;
+_posOut[1] = pz;
+return _posOut;
+}
+function packMatColor(matId, r, g, b) {
+return (((matId & 255) << 24) | ((r & 255) << 16) | ((g & 255) << 8) | (b & 255)) >>> 0;
+}
+function makeRng(seed) {
+let s = seed >>> 0;
+return () => {
+s = (s * 1664525 + 1013904223) >>> 0;
+return s / 4294967296;
+};
+}
+class MeshBuilder {
+constructor() {
+this.verts = [];
+this.mats = [];
+this.idx = [];
+}
+vCount() { return this.mats.length; }
+addV(x, y, z, nx, ny, nz, u, v, matCol) {
+const i = this.mats.length;
+this.verts.push(x, y, z, nx, ny, nz, u, v);
+this.mats.push(matCol >>> 0);
+return i;
+}
+tri(a, b, c) { this.idx.push(a, b, c); }
+quad(a, b, c, d) { this.idx.push(a, b, c, a, c, d); }
+box(cx, cy, cz, sx, sy, sz, matCol, rotY = 0, uvScale = 1.0) {
+const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+const c = Math.cos(rotY), s = Math.sin(rotY);
+const xf = (lx, ly, lz) => [cx + lx * c + lz * s, cy + ly, cz - lx * s + lz * c];
+const nf = (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c];
+const faces = [
+[[hx,-hy,hz],[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz], [1,0,0], sz, sy],
+[[-hx,-hy,-hz],[-hx,-hy,hz],[-hx,hy,hz],[-hx,hy,-hz], [-1,0,0], sz, sy],
+[[-hx,hy,hz],[hx,hy,hz],[hx,hy,-hz],[-hx,hy,-hz], [0,1,0], sx, sz],
+[[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz],[-hx,-hy,hz], [0,-1,0], sx, sz],
+[[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz], [0,0,1], sx, sy],
+[[hx,-hy,-hz],[-hx,-hy,-hz],[-hx,hy,-hz],[hx,hy,-hz], [0,0,-1], sx, sy],
+];
+for (const f of faces) {
+const [p0, p1, p2, p3, n, uw, vh] = f;
+const [nx, ny, nz] = nf(n[0], n[1], n[2]);
+const base = this.vCount();
+const pts = [p0, p1, p2, p3];
+const uvs = [[0,0],[uw*uvScale,0],[uw*uvScale,vh*uvScale],[0,vh*uvScale]];
+for (let k = 0; k < 4; k++) {
+const [wx, wy, wz] = xf(pts[k][0], pts[k][1], pts[k][2]);
+this.addV(wx, wy, wz, nx, ny, nz, uvs[k][0], uvs[k][1], matCol);
+}
+this.quad(base, base + 1, base + 2, base + 3);
+}
+}
+extrudeXY(cx, cy, cz, ptsXY, depthZ, matCol, rotY = 0, uvScale = 1.0) {
+const hz = depthZ * 0.5;
+const c = Math.cos(rotY), s = Math.sin(rotY);
+const xf = (lx, ly, lz) => [cx + lx * c + lz * s, cy + ly, cz - lx * s + lz * c];
+const nf = (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c];
+const n = ptsXY.length;
+const [fnx, fny, fnz] = nf(0, 0, 1);
+const fBase = this.vCount();
+for (let i = 0; i < n; i++) {
+const [wx, wy, wz] = xf(ptsXY[i][0], ptsXY[i][1], hz);
+this.addV(wx, wy, wz, fnx, fny, fnz, ptsXY[i][0] * uvScale, ptsXY[i][1] * uvScale, matCol);
+}
+for (let i = 1; i < n - 1; i++) this.tri(fBase, fBase + i, fBase + i + 1);
+const [bnx, bny, bnz] = nf(0, 0, -1);
+const bBase = this.vCount();
+for (let i = 0; i < n; i++) {
+const [wx, wy, wz] = xf(ptsXY[i][0], ptsXY[i][1], -hz);
+this.addV(wx, wy, wz, bnx, bny, bnz, ptsXY[i][0] * uvScale, ptsXY[i][1] * uvScale, matCol);
+}
+for (let i = 1; i < n - 1; i++) this.tri(bBase, bBase + i + 1, bBase + i);
+for (let i = 0; i < n; i++) {
+const j = (i + 1) % n;
+const ax = ptsXY[i][0], ay = ptsXY[i][1];
+const bx = ptsXY[j][0], by = ptsXY[j][1];
+const ex = bx - ax, ey = by - ay;
+const elen = Math.hypot(ex, ey) || 1;
+const [nx, ny, nz] = nf(ey / elen, -ex / elen, 0);
+const base = this.vCount();
+const q = [
+xf(ax, ay, -hz), xf(bx, by, -hz), xf(bx, by, hz), xf(ax, ay, hz)
+];
+const uvs = [[0,0],[elen*uvScale,0],[elen*uvScale,depthZ*uvScale],[0,depthZ*uvScale]];
+for (let k = 0; k < 4; k++) {
+this.addV(q[k][0], q[k][1], q[k][2], nx, ny, nz, uvs[k][0], uvs[k][1], matCol);
+}
+this.quad(base, base + 1, base + 2, base + 3);
+}
+}
+cylinderY(cx, y0, y1, cz, r0, r1, segs, matCol, capTop = true, capBot = true) {
+const h = y1 - y0;
+const slope = (r0 - r1) / (h || 1);
+const nLen = Math.hypot(1, slope);
+const nyConst = slope / nLen, nrConst = 1 / nLen;
+const base = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+this.addV(cx + ca * r0, y0, cz + sa * r0, ca * nrConst, nyConst, sa * nrConst, i / segs, 0, matCol);
+this.addV(cx + ca * r1, y1, cz + sa * r1, ca * nrConst, nyConst, sa * nrConst, i / segs, h, matCol);
+}
+for (let i = 0; i < segs; i++) {
+const i0 = base + i * 2;
+this.quad(i0, i0 + 1, i0 + 3, i0 + 2);
+}
+if (capTop && r1 > 1e-4) {
+const cIdx = this.addV(cx, y1, cz, 0, 1, 0, 0.5, 0.5, matCol);
+const rBase = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+this.addV(cx + Math.cos(a) * r1, y1, cz + Math.sin(a) * r1, 0, 1, 0, 0, 0, matCol);
+}
+for (let i = 0; i < segs; i++) this.tri(cIdx, rBase + i + 1, rBase + i);
+}
+if (capBot && r0 > 1e-4) {
+const cIdx = this.addV(cx, y0, cz, 0, -1, 0, 0.5, 0.5, matCol);
+const rBase = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+this.addV(cx + Math.cos(a) * r0, y0, cz + Math.sin(a) * r0, 0, -1, 0, 0, 0, matCol);
+}
+for (let i = 0; i < segs; i++) this.tri(cIdx, rBase + i, rBase + i + 1);
+}
+}
+wheel(cx, cy, cz, r, w, rotY, tireCol, rimCol, segs = 16) {
+const c = Math.cos(rotY), s = Math.sin(rotY);
+const hw = w * 0.5;
+const toW = (lx, ly, lz) => [cx + lx * c + lz * s, cy + ly, cz - lx * s + lz * c];
+const nW = (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c];
+const base = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+const [nx, ny, nz] = nW(ca, sa, 0);
+this.addV(...toW(ca * r, sa * r, -hw), nx, ny, nz, i / segs, 0, tireCol);
+this.addV(...toW(ca * r, sa * r,  hw), nx, ny, nz, i / segs, 1, tireCol);
+}
+for (let i = 0; i < segs; i++) {
+const k = base + i * 2;
+this.quad(k, k + 2, k + 3, k + 1);
+}
+const darkDrum = packMatColor(8, 18, 19, 22);
+for (const dir of [-1, 1]) {
+const zF = dir * hw;
+const [nx, ny, nz] = nW(0, 0, dir);
+const rRim = r * 0.60;
+const rHub = r * 0.19;
+const sBase = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+this.addV(...toW(ca * rRim, sa * rRim, zF), nx, ny, nz, 0, 0, tireCol);
+this.addV(...toW(ca * r, sa * r, zF), nx, ny, nz, 1, 0, tireCol);
+}
+for (let i = 0; i < segs; i++) {
+const k = sBase + i * 2;
+if (dir > 0) this.quad(k, k + 1, k + 3, k + 2);
+else this.quad(k, k + 2, k + 3, k + 1);
+}
+const dIdx = this.addV(...toW(0, 0, zF - dir * 0.015), nx, ny, nz, 0.5, 0.5, darkDrum);
+const dBase = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+this.addV(...toW(Math.cos(a) * rRim, Math.sin(a) * rRim, zF - dir * 0.015), nx, ny, nz, 0, 0, darkDrum);
+}
+for (let i = 0; i < segs; i++) {
+if (dir > 0) this.tri(dIdx, dBase + i, dBase + i + 1);
+else this.tri(dIdx, dBase + i + 1, dBase + i);
+}
+const lBase = this.vCount();
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+this.addV(...toW(ca * (rRim * 0.84), sa * (rRim * 0.84), zF + dir * 0.005), nx, ny, nz, 0, 0, rimCol);
+this.addV(...toW(ca * rRim, sa * rRim, zF + dir * 0.005), nx, ny, nz, 1, 0, rimCol);
+}
+for (let i = 0; i < segs; i++) {
+const k = lBase + i * 2;
+if (dir > 0) this.quad(k, k + 1, k + 3, k + 2);
+else this.quad(k, k + 2, k + 3, k + 1);
+}
+const cIdx = this.addV(...toW(0, 0, zF + dir * 0.009), nx, ny, nz, 0.5, 0.5, rimCol);
+const hBase = this.vCount();
+for (let i = 0; i <= 10; i++) {
+const a = (i / 10) * Math.PI * 2;
+this.addV(...toW(Math.cos(a) * rHub, Math.sin(a) * rHub, zF + dir * 0.008), nx, ny, nz, 0, 0, rimCol);
+}
+for (let i = 0; i < 10; i++) {
+if (dir > 0) this.tri(cIdx, hBase + i, hBase + i + 1);
+else this.tri(cIdx, hBase + i + 1, hBase + i);
+}
+for (let sp = 0; sp < 5; sp++) {
+const ang = (sp / 5) * Math.PI * 2;
+const [sx, sy, sz] = toW(Math.cos(ang) * (rRim * 0.46), Math.sin(ang) * (rRim * 0.46), zF + dir * 0.003);
+this.boxRot(sx, sy, sz, rRim * 0.72, 0.045, 0.018, rimCol, 0, rotY, ang);
+}
+}
+}
+shrubBlob(cx, cy, cz, rx, ry, rz, seed, matCol, segU = 10, segV = 6) {
+const rows = [];
+for (let iv = 0; iv <= segV; iv++) {
+const v = iv / segV;
+const phi = v * Math.PI - Math.PI * 0.5;
+const cp = Math.cos(phi), sp = Math.sin(phi);
+const row = [];
+for (let iu = 0; iu <= segU; iu++) {
+const u = iu / segU;
+const th = u * Math.PI * 2;
+const ct = Math.cos(th), st = Math.sin(th);
+const lump = 1.0 + 0.24 * Math.sin(th * 3 + seed) * Math.cos(phi * 2 + seed * 1.7)
++ 0.14 * Math.cos(th * 5 - phi * 3 - seed * 2.1);
+const nx = cp * ct, ny = sp, nz = cp * st;
+row.push(this.addV(cx + nx * rx * lump, cy + ny * ry * lump, cz + nz * rz * lump, nx, ny, nz, u, v, matCol));
+}
+rows.push(row);
+}
+for (let iv = 0; iv < segV; iv++) {
+for (let iu = 0; iu < segU; iu++) {
+const a = rows[iv][iu], b = rows[iv][iu + 1];
+const c = rows[iv + 1][iu + 1], d = rows[iv + 1][iu];
+this.tri(a, d, c); this.tri(a, c, b);
+}
+}
+}
+sweepTube(pts, segs, matCol) {
+const rings = [];
+for (let p = 0; p < pts.length; p++) {
+const [px, py, pz, r] = pts[p];
+const prev = pts[Math.max(0, p - 1)];
+const next = pts[Math.min(pts.length - 1, p + 1)];
+let tx = next[0] - prev[0], ty = next[1] - prev[1], tz = next[2] - prev[2];
+const tl = Math.hypot(tx, ty, tz) || 1;
+tx /= tl; ty /= tl; tz /= tl;
+const ux = Math.abs(ty) > 0.9 ? 0 : 0, uy = Math.abs(ty) > 0.9 ? 0 : 1, uz = Math.abs(ty) > 0.9 ? 1 : 0;
+let bx = uy * tz - uz * ty, by = uz * tx - ux * tz, bz = ux * ty - uy * tx;
+const bl = Math.hypot(bx, by, bz) || 1;
+bx /= bl; by /= bl; bz /= bl;
+const nx0 = ty * bz - tz * by, ny0 = tz * bx - tx * bz, nz0 = tx * by - ty * bx;
+const ring = [];
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+const nrmX = ca * bx + sa * nx0;
+const nrmY = ca * by + sa * ny0;
+const nrmZ = ca * bz + sa * nz0;
+ring.push(this.addV(px + nrmX * r, py + nrmY * r, pz + nrmZ * r, nrmX, nrmY, nrmZ, i / segs, p, matCol));
+}
+rings.push(ring);
+}
+for (let p = 0; p < rings.length - 1; p++) {
+for (let i = 0; i < segs; i++) {
+this.quad(rings[p][i], rings[p][i + 1], rings[p + 1][i + 1], rings[p + 1][i]);
+}
+}
+}
+boxRot(cx, cy, cz, sx, sy, sz, matCol, rotX, rotY, rotZ = 0, uvScale = 1) {
+const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+const cxR = Math.cos(rotX), sxR = Math.sin(rotX);
+const cyR = Math.cos(rotY), syR = Math.sin(rotY);
+const czR = Math.cos(rotZ), szR = Math.sin(rotZ);
+const rot = (x, y, z) => {
+const y1 = y * cxR - z * sxR, z1 = y * sxR + z * cxR;
+const x2 = x * czR - y1 * szR, y2 = x * szR + y1 * czR;
+return [x2 * cyR + z1 * syR, y2, -x2 * syR + z1 * cyR];
+};
+const faces = [
+[[hx,-hy,hz],[hx,-hy,-hz],[hx,hy,-hz],[hx,hy,hz], [1,0,0], sz, sy],
+[[-hx,-hy,-hz],[-hx,-hy,hz],[-hx,hy,hz],[-hx,hy,-hz], [-1,0,0], sz, sy],
+[[-hx,hy,hz],[hx,hy,hz],[hx,hy,-hz],[-hx,hy,-hz], [0,1,0], sx, sz],
+[[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz],[-hx,-hy,hz], [0,-1,0], sx, sz],
+[[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz], [0,0,1], sx, sy],
+[[hx,-hy,-hz],[-hx,-hy,-hz],[-hx,hy,-hz],[hx,hy,-hz], [0,0,-1], sx, sy],
+];
+for (const f of faces) {
+const [p0, p1, p2, p3, n, uw, vh] = f;
+const [nx, ny, nz] = rot(n[0], n[1], n[2]);
+const base = this.vCount();
+const pts = [p0, p1, p2, p3];
+const uvs = [[0,0],[uw*uvScale,0],[uw*uvScale,vh*uvScale],[0,vh*uvScale]];
+for (let k = 0; k < 4; k++) {
+const [rx, ry, rz] = rot(pts[k][0], pts[k][1], pts[k][2]);
+this.addV(cx + rx, cy + ry, cz + rz, nx, ny, nz, uvs[k][0], uvs[k][1], matCol);
+}
+this.quad(base, base + 1, base + 2, base + 3);
+}
+}
+toBuffers() {
+const n = this.mats.length;
+const buf = new ArrayBuffer(n * 36);
+const f32 = new Float32Array(buf);
+const u32 = new Uint32Array(buf);
+for (let i = 0; i < n; i++) {
+const fo = i * 9;
+const vo = i * 8;
+f32[fo]   = this.verts[vo];
+f32[fo+1] = this.verts[vo+1];
+f32[fo+2] = this.verts[vo+2];
+f32[fo+3] = this.verts[vo+3];
+f32[fo+4] = this.verts[vo+4];
+f32[fo+5] = this.verts[vo+5];
+f32[fo+6] = this.verts[vo+6];
+f32[fo+7] = this.verts[vo+7];
+u32[fo+8] = this.mats[i];
+}
+return {
+vertexData: buf,
+indexData: new Uint32Array(this.idx),
+indexCount: this.idx.length,
+};
+}
+}
+function buildWorld() {
+const mb = new MeshBuilder();
+const aabbs = [];
+const pushAABB = (minX, minY, minZ, maxX, maxY, maxZ) => {
+aabbs.push(minX, minY, minZ, maxX, maxY, maxZ);
+};
+const MAT_ASPHALT = 0, MAT_CONCRETE = 1, MAT_BRICK = 2, MAT_SIDING = 3,
+MAT_ROOF = 4, MAT_GLASS = 5, MAT_WOOD = 6, MAT_CAR = 7,
+MAT_TIRE = 8, MAT_METAL = 9, MAT_LAMP = 10, MAT_GRASS = 11, MAT_STRIPE = 12, MAT_LENS = 13, MAT_TRIM = 14;
+const asphaltCol = packMatColor(MAT_ASPHALT, 46, 48, 52);
+const nxRoad = 10, nzRoad = 32;
+const rBase = mb.vCount();
+for (let iz = 0; iz <= nzRoad; iz++) {
+const z = -64 + (iz / nzRoad) * 128;
+for (let ix = 0; ix <= nxRoad; ix++) {
+const u = ix / nxRoad;
+const x = -7.5 + u * 15.0;
+const crown = 0.035 * (1 - (x / 7.5) * (x / 7.5));
+const dC = -0.07 * x / 56.25;
+const nLen = Math.hypot(-dC, 1);
+mb.addV(x, crown, z, -dC / nLen, 1 / nLen, 0, x * 0.25, z * 0.25, asphaltCol);
+}
+}
+for (let iz = 0; iz < nzRoad; iz++) {
+for (let ix = 0; ix < nxRoad; ix++) {
+const a = rBase + iz * (nxRoad + 1) + ix;
+mb.quad(a, a + nxRoad + 1, a + nxRoad + 2, a + 1);
+}
+}
+mb.box(0, 0.012, -70.0, 96, 0.024, 12.0, asphaltCol);
+mb.box(0, 0.012,  70.0, 96, 0.024, 12.0, asphaltCol);
+const curbCol = packMatColor(MAT_CONCRETE, 90, 92, 94);
+const walkCol = packMatColor(MAT_CONCRETE, 98, 100, 102);
+const driveCol = packMatColor(MAT_CONCRETE, 108, 110, 112);
+const grassCol = packMatColor(MAT_GRASS, 42, 56, 38);
+for (const side of [-1, 1]) {
+mb.box(side * 7.65, 0.08, 0, 0.30, 0.16, 128, curbCol);
+mb.box(side * 9.25, 0.075, 0, 2.90, 0.15, 128, walkCol);
+mb.box(side * 46.0, 0.068, 0, 70.6, 0.14, 128, grassCol);
+for (const sEnd of [-1, 1]) {
+mb.box(side * 27.8, 0.08, sEnd * 63.85, 40.5, 0.16, 0.30, curbCol);
+mb.box(side * 27.8, 0.075, sEnd * 62.55, 40.5, 0.15, 2.40, walkCol);
+mb.cylinderY(side * 8.15, 0.0, 0.155, sEnd * 63.45, 0.68, 0.68, 12, curbCol);
+}
+}
+for (const sEnd of [-1, 1]) {
+mb.box(0, 0.075, sEnd * 77.2, 96, 0.15, 2.4, walkCol);
+mb.box(0, 0.065, sEnd * 98.0, 170, 0.14, 40, grassCol);
+}
+const rng = makeRng(133742);
+const sidingPalette = [
+[130, 134, 138], [116, 104, 92], [96, 112, 124],
+[138, 128, 112], [102, 108, 98], [122, 98, 92],
+];
+const brickPalette = [
+[108, 62, 52], [96, 58, 50], [118, 72, 58], [86, 62, 56],
+];
+const roofCol = packMatColor(MAT_ROOF, 64, 67, 76);
+const trimCol = packMatColor(MAT_TRIM, 128, 126, 122);
+const soffitCol = packMatColor(MAT_TRIM, 124, 122, 116);
+const porchLantern = packMatColor(MAT_METAL, 48, 44, 38);
+const darkWood = packMatColor(MAT_WOOD, 64, 48, 38);
+const glassCol = packMatColor(MAT_GLASS, 18, 28, 42);
+const shutterCol = packMatColor(MAT_TRIM, 38, 46, 54);
+const garageCol = packMatColor(MAT_TRIM, 132, 134, 138);
+const fenceCol = packMatColor(MAT_WOOD, 82, 66, 50);
+const hedgeCol = packMatColor(MAT_GRASS, 34, 52, 30);
+function buildHouse(cx, cz, faceDirX, faceDirZ, idx) {
+const twoStory = (idx % 3) !== 1;
+const wZ = 10.6 + (idx % 3) * 1.1;
+const dX = 8.4 + (idx % 2) * 1.2;
+const wallH = twoStory ? 5.8 : 3.4;
+const isSideHouse = Math.abs(faceDirX) > 0.5;
+const foundH = isSideHouse ? 0.45 : 0.62;
+const y0 = isSideHouse ? 0.14 : 0.0;
+const sc = sidingPalette[idx % sidingPalette.length];
+const bc = brickPalette[idx % brickPalette.length];
+const wallCol = packMatColor(idx % 4 === 0 ? MAT_BRICK : MAT_SIDING,
+idx % 4 === 0 ? bc[0] : sc[0],
+idx % 4 === 0 ? bc[1] : sc[1],
+idx % 4 === 0 ? bc[2] : sc[2]);
+const brickC = packMatColor(MAT_BRICK, bc[0], bc[1], bc[2]);
+const rotY = Math.atan2(-faceDirZ, faceDirX);
+const c = Math.cos(rotY), s = Math.sin(rotY);
+const toW = (lx, ly, lz) => [cx + lx * c + lz * s, y0 + ly, cz - lx * s + lz * c];
+mb.box(...toW(0, foundH * 0.5, 0), dX + 0.16, foundH, wZ + 0.16, brickC, rotY, 0.5);
+mb.box(...toW(0, foundH + wallH * 0.5, 0), dX, wallH, wZ, wallCol, rotY, 0.4);
+const roofPeak = 2.1 + (idx % 2) * 0.4;
+const overhang = 0.45;
+const rHalfX = dX * 0.5 + overhang;
+const rBaseY = foundH + wallH;
+const roofPts = [[-rHalfX, 0], [rHalfX, 0], [0, roofPeak]];
+const [rx, ry, rz] = toW(0, rBaseY, 0);
+mb.extrudeXY(rx, ry, rz, roofPts, wZ + overhang * 2, roofCol, rotY, 0.45);
+mb.box(...toW(rHalfX - 0.06, rBaseY - 0.05, 0), 0.12, 0.16, wZ + overhang * 2, trimCol, rotY);
+mb.box(...toW(-rHalfX + 0.06, rBaseY - 0.05, 0), 0.12, 0.16, wZ + overhang * 2, trimCol, rotY);
+const chimZ = (idx % 2 === 0 ? 1 : -1) * (wZ * 0.28);
+mb.box(...toW(-dX * 0.18, rBaseY + roofPeak * 0.55, chimZ), 0.95, roofPeak + 1.2, 0.95, brickC, rotY, 0.5);
+const gSide = idx % 2 === 0 ? 1 : -1;
+const gW = 4.2, gD = 6.2, gH = 2.95 + foundH;
+const gz = gSide * (wZ * 0.5 + gW * 0.5 - 0.05);
+const gx = dX * 0.5 - gD * 0.5 + 0.4;
+mb.box(...toW(gx, gH * 0.5, gz), gD, gH, gW, wallCol, rotY, 0.4);
+mb.box(...toW(gx - 0.15, foundH * 0.45, gz + gSide * (gW * 0.5 + 0.03)), gD - 0.3, foundH * 0.9, 0.12, brickC, rotY, 0.5);
+for (const gp of [-gW * 0.5 + 0.24, gW * 0.5 - 0.24]) {
+mb.box(...toW(gx + gD * 0.5 + 0.02, foundH * 0.45, gz + gp), 0.10, foundH * 0.9, 0.48, brickC, rotY, 0.5);
+}
+const [grx, gry, grz] = toW(gx, gH, gz);
+mb.extrudeXY(grx, gry, grz, [[-gD*0.5-0.35, 0], [gD*0.5+0.35, 0], [0, 1.3]], gW + 0.6, roofCol, rotY, 0.45);
+mb.box(...toW(gx + gD * 0.5 + 0.08, 2.50, gz), 0.18, 0.14, gW - 0.85, trimCol, rotY);
+mb.box(...toW(gx + gD * 0.5 + 0.08, 1.28, gz + (gW - 0.92) * 0.5), 0.18, 2.52, 0.14, trimCol, rotY);
+mb.box(...toW(gx + gD * 0.5 + 0.08, 1.28, gz - (gW - 0.92) * 0.5), 0.18, 2.52, 0.14, trimCol, rotY);
+mb.box(...toW(gx + gD * 0.5 + 0.002, 1.24, gz), 0.04, 2.40, gW - 1.05, garageCol, rotY);
+for (let gy = 0.45; gy <= 2.25; gy += 0.58) {
+mb.box(...toW(gx + gD * 0.5 + 0.022, gy, gz), 0.015, 0.032, gW - 1.08, trimCol, rotY);
+}
+const pz = -gSide * (wZ * 0.12);
+const px = dX * 0.5 + 1.05;
+const porchW = 4.6, porchD = 2.1;
+mb.box(...toW(px, foundH * 0.5, pz), porchD, foundH, porchW, brickC, rotY, 0.5);
+mb.box(...toW(px + porchD * 0.5 + 0.35, foundH * 0.32, pz), 0.7, foundH * 0.64, 1.8, curbCol, rotY);
+const pRoofY = foundH + 2.75;
+const [prx, pry, prz] = toW(px + 0.1, pRoofY, pz);
+mb.extrudeXY(prx, pry, prz, [[-porchD*0.5-0.2, 0], [porchD*0.5+0.35, 0], [-porchD*0.5-0.2, 0.75]], porchW + 0.4, roofCol, rotY, 0.45);
+mb.box(...toW(px + 0.1, pRoofY - 0.03, pz), porchD + 0.42, 0.05, porchW + 0.30, soffitCol, rotY);
+for (const czOff of [-porchW * 0.42, porchW * 0.42]) {
+mb.box(...toW(px + porchD * 0.42, foundH + 1.38, pz + czOff), 0.18, 2.75, 0.18, trimCol, rotY);
+}
+const frontX = dX * 0.5;
+mb.box(...toW(frontX + 0.04, foundH + 1.12, pz), 0.10, 2.24, 1.18, trimCol, rotY);
+mb.box(...toW(frontX + 0.07, foundH + 1.08, pz), 0.08, 2.12, 0.96, darkWood, rotY);
+mb.box(...toW(frontX + 0.08, foundH + 1.82, pz + 0.72), 0.08, 0.14, 0.10, porchLantern, rotY);
+const winPositions = [
+[foundH + 1.45, -gSide * (wZ * 0.36)],
+[foundH + 1.45,  gSide * (wZ * 0.22)],
+];
+if (twoStory) {
+winPositions.push(
+[foundH + 4.15, -wZ * 0.32],
+[foundH + 4.15,  0.0],
+[foundH + 4.15,  wZ * 0.32]
+);
+}
+for (const [wy, wz] of winPositions) {
+mb.box(...toW(frontX + 0.04, wy, wz), 0.10, 1.48, 1.18, trimCol, rotY);
+mb.box(...toW(frontX + 0.07, wy, wz), 0.06, 1.30, 0.98, glassCol, rotY);
+mb.box(...toW(frontX + 0.09, wy, wz), 0.05, 1.30, 0.06, trimCol, rotY);
+mb.box(...toW(frontX + 0.09, wy, wz), 0.05, 0.06, 0.98, trimCol, rotY);
+mb.box(...toW(frontX + 0.04, wy, wz - 0.80), 0.08, 1.44, 0.36, shutterCol, rotY);
+mb.box(...toW(frontX + 0.04, wy, wz + 0.80), 0.08, 1.44, 0.36, shutterCol, rotY);
+mb.box(...toW(frontX + 0.09, wy - 0.76, wz), 0.16, 0.10, 1.34, trimCol, rotY);
+}
+if (Math.abs(faceDirX) > 0.5) {
+const drvW = gW - 0.25;
+const drvZ = cz + (faceDirX > 0 ? gz : -gz);
+const sidewalkInner = -faceDirX * 7.80;
+const garEdge = cx + faceDirX * (gx + gD * 0.5);
+const midX = (sidewalkInner + garEdge) * 0.5;
+const lenX = Math.abs(garEdge - sidewalkInner);
+mb.box(midX, 0.082, drvZ, lenX, 0.145, drvW, driveCol, 0, 0.35);
+const rampPts = faceDirX > 0
+? [[-0.55, 0.012], [0.02, 0.012], [0.02, 0.155]]
+: [[0.55, 0.012], [-0.02, 0.155], [-0.02, 0.012]];
+mb.extrudeXY(-faceDirX * 7.80, 0.0, drvZ, rampPts, drvW - 0.10, driveCol, 0, 0.35);
+const walkZ = cz + (faceDirX > 0 ? pz : -pz);
+const stepEdge = cx + faceDirX * (px + porchD * 0.5 + 0.7);
+const wMidX = (sidewalkInner + stepEdge) * 0.5;
+const wLenX = Math.abs(stepEdge - sidewalkInner);
+mb.box(wMidX, 0.084, walkZ, wLenX, 0.150, 1.75, driveCol, 0, 0.35);
+const openings = faceDirX > 0 ? leftOpenings : rightOpenings;
+openings.push([drvZ - drvW * 0.54, drvZ + drvW * 0.54]);
+openings.push([walkZ - 0.95, walkZ + 0.95]);
+}
+}
+const leftOpenings = [];
+const rightOpenings = [];
+const leftZ  = [-58, -35, -12, 11, 34, 57];
+const rightZ = [-55, -32, -9, 14, 37, 60];
+for (let i = 0; i < 6; i++) {
+buildHouse(-18.2 - (i % 2) * 1.0, leftZ[i], 1, 0, i);
+buildHouse( 18.2 + ((i + 1) % 2) * 1.0, rightZ[i], -1, 0, i + 6);
+}
+buildHouse(-16.5, -83.5, 0,  1, 12);
+buildHouse(  0.0, -84.0, 0,  1, 13);
+buildHouse( 16.5, -83.5, 0,  1, 14);
+buildHouse(-16.5,  83.5, 0, -1, 15);
+buildHouse(  0.0,  84.0, 0, -1, 16);
+buildHouse( 16.5,  83.5, 0, -1, 17);
+const barkCol = packMatColor(MAT_WOOD, 62, 50, 42);
+const treeFolCol = packMatColor(MAT_GRASS, 38, 56, 34);
+const treeFolAlt = packMatColor(MAT_GRASS, 46, 66, 38);
+function addLeafyTree(tx, tz, sc, seed) {
+const hTrunk = 2.2 * sc;
+mb.cylinderY(tx, 0.0, hTrunk + 1.0, tz, 0.22 * sc, 0.11 * sc, 6, barkCol);
+for (let b = 0; b < 4; b++) {
+const ang = seed * 0.7 + (b / 4) * Math.PI * 2;
+const dx = Math.cos(ang), dz = Math.sin(ang);
+const rB = (1.15 + (b % 2) * 0.45) * sc;
+const hB = (3.4 + (b % 2) * 0.65) * sc;
+mb.sweepTube([
+[tx, hTrunk, tz, 0.09 * sc],
+[tx + dx * rB * 0.78, hB - 0.25 * sc, tz + dz * rB * 0.78, 0.05 * sc],
+], 4, barkCol);
+mb.shrubBlob(tx + dx * rB, hB, tz + dz * rB, 0.88 * sc, 0.72 * sc, 0.88 * sc, seed + b * 2.3, b % 2 ? treeFolAlt : treeFolCol, 10, 6);
+}
+mb.shrubBlob(tx, hTrunk + 2.65 * sc, tz, 0.92 * sc, 0.76 * sc, 0.92 * sc, seed + 8.7, treeFolAlt, 10, 6);
+}
+for (let z = -68; z <= 68; z += 13) {
+addLeafyTree(-26.5 - ((z * 3) & 3) * 0.7, z + 2, 1.05 + (Math.abs(z) % 5) * 0.08, z * 0.4);
+addLeafyTree( 26.5 + ((z * 5) & 3) * 0.7, z - 3, 1.02 + (Math.abs(z) % 4) * 0.10, z * 0.7);
+}
+for (const [px, pz, sc] of [[-24.5, -80.5, 1.15], [-11.5, -88.5, 1.10], [11.5, -88.5, 1.10], [24.5, -80.5, 1.20], [-24.5, 80.5, 1.15], [-11.5, 88.5, 1.10], [11.5, 88.5, 1.10], [24.5, 80.5, 1.18]]) {
+addLeafyTree(px, pz, sc, px + pz);
+}
+for (let z = -54; z <= 54; z += 36) {
+mb.shrubBlob(-35.5, 4.2, z + 3, 2.2, 2.0, 2.2, z * 1.1, treeFolCol, 7, 4);
+mb.shrubBlob( 35.5, 4.2, z - 3, 2.2, 2.0, 2.2, z * 1.3, treeFolAlt, 7, 4);
+}
+mb.box(-25.5, 0.9, 0, 0.25, 1.8, 134, fenceCol, 0, 0.5);
+mb.box( 25.5, 0.9, 0, 0.25, 1.8, 134, fenceCol, 0, 0.5);
+buildHouse(-36.0, -40, 1, 0, 2);
+buildHouse(-36.0,  10, 1, 0, 5);
+buildHouse( 36.0, -20, -1, 0, 8);
+buildHouse( 36.0,  32, -1, 0, 11);
+function addBush(bx, bz, sc, seed) {
+mb.shrubBlob(bx, 0.28 * sc, bz, 0.52 * sc, 0.42 * sc, 0.54 * sc, seed, hedgeCol, 10, 6);
+mb.shrubBlob(bx + 0.28 * sc, 0.22 * sc, bz + 0.34 * sc, 0.38 * sc, 0.32 * sc, 0.38 * sc, seed + 2.1, hedgeCol, 8, 5);
+mb.shrubBlob(bx - 0.22 * sc, 0.20 * sc, bz - 0.30 * sc, 0.34 * sc, 0.28 * sc, 0.36 * sc, seed + 4.3, hedgeCol, 8, 5);
+}
+function addTree(tx, tz, seed) {
+mb.cylinderY(tx, 0.14, 2.8, tz, 0.20, 0.12, 7, barkCol);
+for (let b = 0; b < 5; b++) {
+const ang = seed + (b / 5) * Math.PI * 2;
+const dx = Math.cos(ang), dz = Math.sin(ang);
+const ext = 1.38 + (b % 2) * 0.38;
+const h = 3.75 + (b % 3) * 0.44;
+mb.sweepTube([
+[tx, 2.35, tz, 0.095],
+[tx + dx * 0.80, 3.22, tz + dz * 0.80, 0.058],
+[tx + dx * ext, h, tz + dz * ext, 0.028]
+], 5, barkCol);
+mb.shrubBlob(tx + dx * ext, h + 0.25, tz + dz * ext, 0.74, 0.60, 0.72, seed + b * 2.1, b % 2 ? treeFolAlt : treeFolCol, 12, 8);
+}
+mb.shrubBlob(tx, 5.10, tz, 0.85, 0.70, 0.85, seed + 9.4, treeFolAlt, 12, 8);
+pushAABB(tx - 0.24, 0, tz - 0.24, tx + 0.24, 4.2, tz + 0.24);
+}
+for (const side of [-1, 1]) {
+const fx = side * 10.75;
+const ops = (side < 0 ? leftOpenings : rightOpenings).slice().sort((a, b) => a[0] - b[0]);
+let cursor = -64.0;
+for (const [g0, g1] of ops) {
+if (g0 > cursor + 0.65) {
+const pStart = cursor + 0.12;
+const pEnd = g0 - 0.12;
+const railLen = pEnd - pStart;
+if (railLen > 0.20) {
+const segMid = (pStart + pEnd) * 0.5;
+mb.box(fx, 0.72, segMid, 0.14, 1.16, railLen, fenceCol, 0, 0.5);
+mb.box(fx, 1.31, segMid, 0.20, 0.06, railLen, trimCol, 0, 0.5);
+if (railLen > 3.2) {
+addBush(side * 12.15, segMid, 0.90, segMid * 0.7);
+}
+}
+mb.box(fx, 0.78, pStart, 0.24, 1.32, 0.24, trimCol);
+mb.box(fx, 0.78, pEnd,   0.24, 1.32, 0.24, trimCol);
+}
+cursor = Math.max(cursor, g1);
+}
+if (cursor < 64.0 - 0.65) {
+const pStart = cursor + 0.12;
+const railLen = 63.8 - pStart;
+if (railLen > 0.20) {
+const segMid = (pStart + 63.8) * 0.5;
+mb.box(fx, 0.72, segMid, 0.14, 1.16, railLen, fenceCol, 0, 0.5);
+mb.box(fx, 1.31, segMid, 0.20, 0.06, railLen, trimCol, 0, 0.5);
+}
+mb.box(fx, 0.78, pStart, 0.24, 1.32, 0.24, trimCol);
+mb.box(fx, 0.78, 63.8,   0.24, 1.32, 0.24, trimCol);
+}
+for (const sEnd of [-1, 1]) {
+mb.box(side * 19.5, 0.72, sEnd * 64.05, 17.5, 1.16, 0.14, fenceCol, 0, 0.5);
+mb.box(side * 19.5, 1.31, sEnd * 64.05, 17.5, 0.06, 0.20, trimCol, 0, 0.5);
+mb.box(fx,          0.78, sEnd * 64.05, 0.26, 1.34, 0.26, trimCol);
+mb.box(side * 28.2, 0.78, sEnd * 64.05, 0.26, 1.34, 0.26, trimCol);
+addBush(side * 12.8, sEnd * 62.6, 0.95, side * 3.1 + sEnd * 7.2);
+}
+pushAABB(side < 0 ? -38 : 11.4, 0, -72, side < 0 ? -11.4 : 38, 6, 72);
+}
+for (const [tx, tz] of [[-12.2, -46], [12.2, -42], [-12.2, -2], [12.2, 4], [-12.2, 44], [12.2, 48]]) {
+addTree(tx, tz, tx + tz);
+}
+const mailCol = packMatColor(MAT_METAL, 54, 62, 72);
+const binCol = packMatColor(MAT_TIRE, 48, 56, 52);
+for (const [mx, mz] of [[-8.2, -16], [8.2, -21], [-8.2, 16], [8.2, 29]]) {
+mb.box(mx, 0.58, mz, 0.10, 0.92, 0.10, darkWood);
+mb.box(mx, 1.08, mz, 0.36, 0.20, 0.22, mailCol);
+pushAABB(mx - 0.2, 0, mz - 0.2, mx + 0.2, 1.2, mz + 0.2);
+}
+for (const [bx, bz] of [[-10.1, -39], [10.1, 8], [-10.1, 27]]) {
+mb.cylinderY(bx, 0.15, 0.95, bz, 0.26, 0.30, 8, binCol);
+pushAABB(bx - 0.32, 0, bz - 0.32, bx + 0.32, 1.0, bz + 0.32);
+}
+addBush(-11.8, 7.6, 1.10, 9.4);
+const carColors = [
+[82, 108, 144], [156, 62, 66], [152, 156, 162], [74, 108, 84],
+[94, 96, 104], [158, 152, 138], [86, 108, 140], [142, 114, 84],
+];
+function buildCar(cx, cz, rotY, type, colIdx) {
+const cc = carColors[colIdx % carColors.length];
+const bodyCol = packMatColor(MAT_CAR, cc[0], cc[1], cc[2]);
+const tireCol = packMatColor(MAT_TIRE, 38, 40, 44);
+const rimCol = packMatColor(MAT_METAL, 96, 102, 110);
+const trimC = packMatColor(MAT_TIRE, 38, 40, 44);
+const glassC = packMatColor(MAT_GLASS, 22, 34, 52);
+const headLens = packMatColor(MAT_LENS, 195, 202, 212);
+const tailLens = packMatColor(MAT_LENS, 175, 26, 28);
+const amberLens = packMatColor(MAT_LENS, 185, 110, 24);
+const grilleC = packMatColor(MAT_METAL, 48, 52, 58);
+const len = type === 2 ? 5.1 : (type === 1 ? 4.55 : 4.45);
+const wid = type === 2 ? 2.02 : 1.90;
+const bodyWid = wid - 0.34;
+const fenderWid = 0.17;
+const cabinWid = wid - 0.34;
+const roofWid = cabinWid - 0.26;
+const groundY = 0.03;
+const c = Math.cos(rotY), s = Math.sin(rotY);
+const toW = (lx, ly, lz) => [cx + lx * c + lz * s, groundY + ly, cz - lx * s + lz * c];
+const wheelX = type === 2 ? 1.55 : 1.38;
+const wheelZ = wid * 0.5 - 0.11;
+const archR = 0.43;
+for (const wx of [-wheelX, wheelX]) {
+for (const wz of [-wheelZ, wheelZ]) {
+const [px, py, pz] = toW(wx, 0.34, wz);
+mb.wheel(px, py, pz, 0.34, 0.24, rotY, tireCol, rimCol, 18);
+}
+mb.box(...toW(wx, 0.44, 0), archR * 1.9, 0.52, wid - 0.16, trimC, rotY);
+}
+const beltY = type === 2 ? 1.30 : (type === 1 ? 1.02 : 0.94);
+const sillY = 0.26;
+const fEnd = type === 2 ? 2.48 : (type === 1 ? 2.24 : 2.18);
+const rEnd = type === 2 ? -2.46 : (type === 1 ? -2.20 : -2.18);
+for (const fz of [-(wid * 0.5 - fenderWid * 0.5), wid * 0.5 - fenderWid * 0.5]) {
+const fxPos = toW(0, 0, fz);
+mb.extrudeXY(fxPos[0], groundY, fxPos[2], [
+[-wheelX + archR, sillY], [wheelX - archR, sillY], [wheelX - archR, beltY], [-wheelX + archR, beltY]
+], fenderWid, bodyCol, rotY, 0.35);
+mb.extrudeXY(fxPos[0], groundY, fxPos[2], [
+[wheelX + archR, sillY + 0.02], [fEnd - 0.04, sillY + 0.06], [fEnd + 0.03, 0.62], [fEnd - 0.18, beltY - 0.04], [wheelX + archR, beltY]
+], fenderWid, bodyCol, rotY, 0.35);
+mb.extrudeXY(fxPos[0], groundY, fxPos[2], [
+[rEnd + 0.04, sillY + 0.06], [-wheelX - archR, sillY + 0.02], [-wheelX - archR, beltY], [rEnd + 0.04, beltY - 0.03], [rEnd - 0.04, 0.72]
+], fenderWid, bodyCol, rotY, 0.35);
+for (const wx of [-wheelX, wheelX]) {
+const archPts = [];
+for (let a = 0; a <= 6; a++) {
+const th = Math.PI - (a / 6) * Math.PI;
+archPts.push([wx + Math.cos(th) * archR, 0.36 + Math.sin(th) * archR]);
+}
+archPts.push([wx + archR, beltY], [wx - archR, beltY]);
+mb.extrudeXY(fxPos[0], groundY, fxPos[2], archPts, fenderWid, bodyCol, rotY, 0.35);
+}
+}
+if (type === 2) {
+const lower = [[-2.38, 0.28], [2.36, 0.28], [2.52, 0.50], [2.46, 0.84], [2.14, 1.28], [-2.32, 1.28], [-2.48, 0.78]];
+const upper = [[-2.24, 1.24], [2.08, 1.24], [1.62, 1.94], [-2.10, 1.94]];
+mb.extrudeXY(cx, groundY, cz, lower, bodyWid, bodyCol, rotY, 0.35);
+mb.extrudeXY(cx, groundY, cz, upper, cabinWid, trimC, rotY, 0.35);
+mb.extrudeXY(cx, groundY, cz, [[-2.06, 1.92], [1.56, 1.92], [1.34, 2.06], [-1.92, 2.06]], roofWid, bodyCol, rotY, 0.35);
+mb.boxRot(...toW(1.86, 1.62, 0), 0.04, 0.68, cabinWid - 0.16, glassC, 0, rotY, 0.62);
+mb.box(...toW(-0.42, 1.62, 0), 3.30, 0.38, cabinWid + 0.015, glassC, rotY);
+for (const px of [-1.8, -0.3, 1.0]) mb.box(...toW(px, 1.63, 0), 0.14, 0.44, cabinWid + 0.025, bodyCol, rotY);
+} else if (type === 1) {
+const lower = [[-2.14, 0.30], [2.12, 0.30], [2.28, 0.52], [2.14, 0.80], [1.90, 0.90], [1.20, 1.03], [-2.06, 1.04], [-2.20, 0.72]];
+const upper = [[-1.98, 0.98], [1.18, 0.98], [0.66, 1.54], [-1.74, 1.54]];
+mb.extrudeXY(cx, groundY, cz, lower, bodyWid, bodyCol, rotY, 0.35);
+mb.extrudeXY(cx, groundY, cz, upper, cabinWid, trimC, rotY, 0.35);
+mb.extrudeXY(cx, groundY, cz, [[-1.70, 1.52], [0.60, 1.52], [0.40, 1.65], [-1.54, 1.65]], roofWid, bodyCol, rotY, 0.35);
+mb.boxRot(...toW(0.92, 1.28, 0), 0.04, 0.64, cabinWid - 0.16, glassC, 0, rotY, 0.70);
+mb.boxRot(...toW(-1.90, 1.29, 0), 0.04, 0.48, cabinWid - 0.18, glassC, 0, rotY, -0.34);
+mb.box(...toW(-0.58, 1.28, 0), 1.98, 0.38, cabinWid + 0.015, glassC, rotY);
+mb.box(...toW(-0.18, 1.29, 0), 0.12, 0.44, cabinWid + 0.025, bodyCol, rotY);
+mb.box(...toW(-1.12, 1.29, 0), 0.14, 0.44, cabinWid + 0.025, bodyCol, rotY);
+mb.box(...toW(-0.56, 1.67,  roofWid * 0.42), 1.9, 0.035, 0.045, trimC, rotY);
+mb.box(...toW(-0.56, 1.67, -roofWid * 0.42), 1.9, 0.035, 0.045, trimC, rotY);
+} else {
+const lower = [[-2.10, 0.26], [2.08, 0.26], [2.24, 0.48], [2.06, 0.72], [1.78, 0.84], [1.08, 0.95], [-1.66, 0.98], [-2.12, 0.74]];
+const upper = [[-1.58, 0.92], [1.06, 0.92], [0.48, 1.36], [-0.94, 1.36]];
+mb.extrudeXY(cx, groundY, cz, lower, bodyWid, bodyCol, rotY, 0.35);
+mb.extrudeXY(cx, groundY, cz, upper, cabinWid, trimC, rotY, 0.35);
+mb.extrudeXY(cx, groundY, cz, [[-0.90, 1.34], [0.42, 1.34], [0.22, 1.44], [-0.74, 1.44]], roofWid, bodyCol, rotY, 0.35);
+mb.boxRot(...toW(0.76, 1.15, 0), 0.04, 0.58, cabinWid - 0.16, glassC, 0, rotY, 0.86);
+mb.boxRot(...toW(-1.30, 1.15, 0), 0.04, 0.58, cabinWid - 0.18, glassC, 0, rotY, -0.88);
+mb.box(...toW(-0.26, 1.15, 0), 1.26, 0.32, cabinWid + 0.015, glassC, rotY);
+mb.box(...toW(-0.24, 1.16, 0), 0.12, 0.38, cabinWid + 0.025, bodyCol, rotY);
+}
+mb.box(...toW(len * 0.482, 0.32, 0), 0.10, 0.14, wid - 0.06, trimC, rotY);
+mb.box(...toW(-len * 0.482, 0.32, 0), 0.10, 0.14, wid - 0.06, trimC, rotY);
+mb.box(...toW(0.0, 0.48, 0), wheelX * 2 - archR * 2.1, 0.04, wid - 0.02, trimC, rotY);
+for (const sz of [-wid * 0.5 - 0.005, wid * 0.5 + 0.005]) {
+mb.box(...toW(0.15, beltY - 0.16, sz), 0.14, 0.035, 0.03, trimC, rotY);
+mb.box(...toW(-0.70, beltY - 0.16, sz), 0.14, 0.035, 0.03, trimC, rotY);
+}
+mb.box(...toW(len * 0.486, 0.60, 0), 0.04, 0.16, wid * 0.42, grilleC, rotY);
+for (const lz of [-wid * 0.34, wid * 0.34]) {
+mb.box(...toW(len * 0.484, 0.64, lz), 0.04, 0.12, 0.26, headLens, rotY);
+mb.box(...toW(-len * 0.482, 0.70, lz), 0.04, 0.12, 0.24, tailLens, rotY);
+mb.box(...toW(-len * 0.484, 0.63, lz * 0.88), 0.04, 0.04, 0.12, amberLens, rotY);
+}
+mb.box(...toW(0.85, 0.99, cabinWid * 0.5 + 0.09), 0.12, 0.07, 0.14, bodyCol, rotY);
+mb.box(...toW(0.85, 0.99, -cabinWid * 0.5 - 0.09), 0.12, 0.07, 0.14, bodyCol, rotY);
+const extX = Math.abs(len * 0.5 * c) + Math.abs(wid * 0.5 * s) + 0.38;
+const extZ = Math.abs(len * 0.5 * s) + Math.abs(wid * 0.5 * c) + 0.38;
+pushAABB(cx - extX, 0, cz - extZ, cx + extX, 2.1, cz + extZ);
+}
+const curbCars = [
+[-5.6, -46, Math.PI * 0.5 + 0.06, 0, 0],
+[ 5.5, -28, -Math.PI * 0.5 - 0.08, 1, 1],
+[-5.4, -14, Math.PI * 0.5 - 0.12, 2, 2],
+[ 5.6,   4, -Math.PI * 0.5 + 0.05, 0, 3],
+[-5.5,  14, Math.PI * 0.5 + 0.08, 1, 4],
+[ 5.4,  40, -Math.PI * 0.5 - 0.05, 0, 5],
+[-5.6,  52, Math.PI * 0.5 - 0.04, 0, 6],
+];
+for (const [x, z, r, t, ci] of curbCars) buildCar(x, z, r, t, ci);
+const barricades = [
+[-5.2, -68.0,  0.42, 1, 7],
+[ 0.5, -69.2, -0.22, 2, 2],
+[ 5.6, -68.2,  0.55, 0, 5],
+[-5.1,  68.0, -0.38, 0, 1],
+[ 0.3,  69.0,  0.24, 2, 4],
+[ 5.6,  68.2, -0.52, 1, 6],
+];
+for (const [x, z, r, t, ci] of barricades) buildCar(x, z, r, t, ci);
+const barrierTones = [
+packMatColor(MAT_CONCRETE, 102, 104, 100),
+packMatColor(MAT_CONCRETE, 92, 94, 90),
+packMatColor(MAT_CONCRETE, 110, 112, 106),
+];
+const hazardCol = packMatColor(MAT_STRIPE, 162, 118, 34);
+const darkBase = packMatColor(MAT_TIRE, 42, 42, 40);
+const barAngles = [0.09, -0.07, 0.04, -0.11, 0.06];
+const barZOff   = [0.12, -0.08, 0.05, -0.10, 0.08];
+for (const zBar of [-64.8, 64.8]) {
+let bi = 0;
+for (let bx = -6.0; bx <= 6.0; bx += 3.0) {
+const ang = barAngles[bi % 5] * (zBar > 0 ? -1 : 1);
+const bz = zBar + barZOff[bi % 5];
+mb.box(bx, 0.48, bz, 2.65, 0.96, 0.65, barrierTones[bi % 3], ang);
+mb.box(bx, 0.06, bz, 2.70, 0.12, 0.70, darkBase, ang);
+mb.box(bx, 0.97, bz, 2.55, 0.08, 0.55, hazardCol, ang);
+bi++;
+}
+for (const side of [-1, 1]) {
+const sx = side * 9.2, sz = zBar + side * 0.15, sang = side * -0.10;
+mb.box(sx, 0.56, sz, 3.80, 0.92, 0.62, barrierTones[(side + 2) % 3], sang);
+mb.box(sx, 0.06, sz, 3.85, 0.12, 0.68, darkBase, sang);
+mb.box(sx, 1.04, sz, 3.70, 0.09, 0.52, hazardCol, sang);
+mb.box(side * 10.9, 0.72, zBar + (zBar < 0 ? 0.55 : -0.55), 0.16, 1.24, 1.4, fenceCol);
+}
+pushAABB(-11.4, 0, zBar - 1.5, 11.4, 2.2, zBar + 1.5);
+}
+const hydrantCol = packMatColor(MAT_METAL, 138, 38, 34);
+for (const [hx, hz] of [[-8.2, -30], [8.2, 18]]) {
+mb.cylinderY(hx, 0.15, 0.82, hz, 0.14, 0.12, 8, hydrantCol);
+mb.cylinderY(hx, 0.82, 0.94, hz, 0.16, 0.08, 8, hydrantCol);
+pushAABB(hx - 0.25, 0, hz - 0.25, hx + 0.25, 1.0, hz + 0.25);
+}
+const poleCol = packMatColor(MAT_METAL, 42, 46, 52);
+const lampEmissive = packMatColor(MAT_LAMP, 255, 225, 175);
+const lights = [];
+function buildLampPost(px, pz, dirX, dirZ = 0) {
+mb.cylinderY(px, 0.15, 0.50, pz, 0.19, 0.14, 10, poleCol);
+mb.cylinderY(px, 0.50, 6.20, pz, 0.105, 0.068, 10, poleCol);
+mb.sweepTube([
+[px, 6.10, pz, 0.060],
+[px + dirX * 0.45, 6.62, pz + dirZ * 0.45, 0.056],
+[px + dirX * 1.35, 6.82, pz + dirZ * 1.35, 0.052],
+[px + dirX * 2.15, 6.72, pz + dirZ * 2.15, 0.048],
+], 8, poleCol);
+const hx = px + dirX * 2.35, hz = pz + dirZ * 2.35;
+mb.box(hx, 6.72, hz, dirX !== 0 ? 0.64 : 0.34, 0.16, dirX !== 0 ? 0.34 : 0.64, poleCol);
+mb.box(hx, 6.62, hz, dirX !== 0 ? 0.44 : 0.22, 0.06, dirX !== 0 ? 0.22 : 0.44, lampEmissive);
+pushAABB(px - 0.22, 0, pz - 0.22, px + 0.22, 6.8, pz + 0.22);
+return [hx, 6.50, hz];
+}
+const lampSpecs = [
+[-8.02, -60,  1],
+[ 8.02, -36, -1],
+[-8.02, -26,  1],
+[ 8.02,  -8, -1],
+[-8.02,  2.5, 1],
+[ 8.02,  24, -1],
+[-8.02,  38,  1],
+[ 8.02,  58, -1],
+];
+for (let i = 0; i < lampSpecs.length; i++) {
+const [px, pz, dirX] = lampSpecs[i];
+const [lx, ly, lz] = buildLampPost(px, pz, dirX, 0);
+const dx = -dirX * 0.02, dy = -1.0, dz = 0.0;
+const dl = Math.hypot(dx, dy, dz);
+lights.push({
+pos: [lx, ly, lz],
+dir: [dx / dl, dy / dl, dz / dl],
+color: i % 3 === 1 ? [1.0, 0.80, 0.56] : [1.0, 0.72, 0.42],
+intensity: 34.0,
+radius: 22.5,
+});
+}
+buildLampPost(-10.5, -76.5, 0, 1);
+buildLampPost( 10.5, -76.5, 0, 1);
+buildLampPost(-10.5,  76.5, 0, -1);
+buildLampPost( 10.5,  76.5, 0, -1);
+return {
+mesh: mb.toBuffers(),
+aabbs: new Float32Array(aabbs),
+aabbCount: aabbs.length / 6,
+lights,
+rngCheck: rng(),
+};
+}
+function buildZombieMesh() {
+const verts = [];
+const jointsArr = [];
+const weightsArr = [];
+const partArr = [];
+const idx = [];
+function addV(x, y, z, nx, ny, nz, u, v, j0, j1, w0, w1, partId) {
+const i = partArr.length;
+verts.push(x, y, z, nx, ny, nz, u, v);
+const iw0 = Math.round(Math.max(0, Math.min(1, w0)) * 255);
+const iw1 = 255 - iw0;
+jointsArr.push(((j0 & 255) | ((j1 & 255) << 8)) >>> 0);
+weightsArr.push(((iw0 & 255) | ((iw1 & 255) << 8)) >>> 0);
+partArr.push(partId >>> 0);
+return i;
+}
+function addLoft(rings, segs = 14) {
+const ringIdx = [];
+for (let r = 0; r < rings.length; r++) {
+const rg = rings[r];
+const vCoord = r / (rings.length - 1);
+const row = [];
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+let radX = rg.rx, radZ = rg.rz;
+if (rg.sculpt) {
+const m = rg.sculpt(a, ca, sa);
+radX *= m[0]; radZ *= m[1];
+}
+let lx = ca * radX, ly = 0, lz = sa * radZ;
+if (rg.ragged) {
+ly += Math.sin(a * 5 + r * 2) * rg.ragged;
+}
+if (rg.tiltX) {
+const ty = ly * Math.cos(rg.tiltX) - lz * Math.sin(rg.tiltX);
+const tz = ly * Math.sin(rg.tiltX) + lz * Math.cos(rg.tiltX);
+ly = ty; lz = tz;
+}
+const px = rg.cx + lx, py = rg.cy + ly, pz = rg.cz + lz;
+const prev = rings[Math.max(0, r - 1)];
+const next = rings[Math.min(rings.length - 1, r + 1)];
+const dr = ((next.rx + next.rz) - (prev.rx + prev.rz)) * 0.5;
+const dy = (next.cy - prev.cy) || 0.1;
+let nx = ca / (radX || 0.05), ny = -dr / dy, nz = sa / (radZ || 0.05);
+const nl = Math.hypot(nx, ny, nz) || 1;
+row.push(addV(px, py, pz, nx / nl, ny / nl, nz / nl, i / segs, vCoord, rg.j0, rg.j1 ?? rg.j0, rg.w0 ?? 1, 1 - (rg.w0 ?? 1), rg.part));
+}
+ringIdx.push(row);
+}
+for (let r = 0; r < ringIdx.length - 1; r++) {
+for (let i = 0; i < segs; i++) {
+const a = ringIdx[r][i], b = ringIdx[r][i + 1];
+const c = ringIdx[r + 1][i + 1], d = ringIdx[r + 1][i];
+idx.push(a, d, c, a, c, b);
+}
+}
+if (rings[0].capBot) {
+const rg = rings[0];
+const ci = addV(rg.cx, rg.cy, rg.cz, 0, -1, 0, 0.5, 0, rg.j0, rg.j1 ?? rg.j0, rg.w0 ?? 1, 1 - (rg.w0 ?? 1), rg.part);
+for (let i = 0; i < segs; i++) idx.push(ci, ringIdx[0][i], ringIdx[0][i + 1]);
+}
+if (rings[rings.length - 1].capTop) {
+const rg = rings[rings.length - 1];
+const ci = addV(rg.cx, rg.cy, rg.cz, 0, 1, 0, 0.5, 1, rg.j0, rg.j1 ?? rg.j0, rg.w0 ?? 1, 1 - (rg.w0 ?? 1), rg.part);
+const last = ringIdx[ringIdx.length - 1];
+for (let i = 0; i < segs; i++) idx.push(ci, last[i + 1], last[i]);
+}
+}
+function addEllipsoid(cx, cy, cz, rx, ry, rz, j0, partId, segU = 12, segV = 8, j1 = j0, w0 = 1) {
+const rows = [];
+for (let iv = 0; iv <= segV; iv++) {
+const v = iv / segV;
+const phi = v * Math.PI - Math.PI * 0.5;
+const cp = Math.cos(phi), sp = Math.sin(phi);
+const row = [];
+for (let iu = 0; iu <= segU; iu++) {
+const u = iu / segU;
+const th = u * Math.PI * 2;
+const ct = Math.cos(th), st = Math.sin(th);
+const nx = cp * ct, ny = sp, nz = cp * st;
+row.push(addV(cx + nx * rx, cy + ny * ry, cz + nz * rz, nx, ny, nz, u, v, j0, j1, w0, 1 - w0, partId));
+}
+rows.push(row);
+}
+for (let iv = 0; iv < segV; iv++) {
+for (let iu = 0; iu < segU; iu++) {
+const a = rows[iv][iu], b = rows[iv][iu + 1];
+const c = rows[iv + 1][iu + 1], d = rows[iv + 1][iu];
+idx.push(a, d, c, a, c, b);
+}
+}
+}
+addLoft([
+{ cx: 0, cy: 0.83, cz: 0, rx: 0.188, rz: 0.114, j0: 0, j1: 0, w0: 1.0, part: 2, capBot: true },
+{ cx: 0, cy: 0.94, cz: 0, rx: 0.186, rz: 0.116, j0: 0, j1: 1, w0: 0.72, part: 2 },
+{ cx: 0, cy: 1.01, cz: 0.00, rx: 0.180, rz: 0.110, j0: 1, j1: 0, w0: 0.72, part: 2, capTop: true },
+], 18);
+addLoft([
+{ cx: 0, cy: 1.00, cz: 0.00, rx: 0.196, rz: 0.122, j0: 1, j1: 0, w0: 0.72, part: 1, ragged: 0.025, capBot: true },
+{ cx: 0, cy: 1.14, cz: 0.01, rx: 0.178, rz: 0.114, j0: 1, j1: 2, w0: 0.65, part: 1,
+sculpt: (a, ca, sa) => [1 + 0.04 * Math.abs(ca), 1 - (sa > 0 ? 0.06 : 0.03) * Math.abs(sa)] },
+{ cx: 0, cy: 1.28, cz: 0.022, rx: 0.204, rz: 0.130, j0: 2, j1: 1, w0: 0.80, part: 1,
+sculpt: (a, ca, sa) => [1 + 0.06 * Math.abs(ca), 1 + (sa > 0 ? 0.12 : 0.08) * Math.abs(sa)] },
+{ cx: 0, cy: 1.39, cz: 0.015, rx: 0.214, rz: 0.116, j0: 2, j1: 2, w0: 1.0, part: 1 },
+{ cx: 0, cy: 1.425, cz: 0.005, rx: 0.104, rz: 0.084, j0: 2, j1: 3, w0: 0.45, part: 1, capTop: true },
+], 18);
+addLoft([
+{ cx: 0, cy: 0.94, cz: 0, rx: 0.181, rz: 0.111, j0: 0, j1: 1, w0: 0.80, part: 5 },
+{ cx: 0, cy: 0.985, cz: 0, rx: 0.181, rz: 0.111, j0: 1, j1: 0, w0: 0.65, part: 5 },
+], 16);
+addLoft([
+{ cx: 0, cy: 1.41, cz: 0.00, rx: 0.070, rz: 0.064, j0: 3, j1: 2, w0: 0.65, part: 0 },
+{ cx: 0, cy: 1.49, cz: 0.012, rx: 0.058, rz: 0.058, j0: 3, j1: 4, w0: 0.55, part: 0,
+sculpt: (a, ca, sa) => [1 + (sa > 0.2 ? 0.06 * Math.abs(ca) : 0), 1 + (sa < -0.2 ? 0.05 : 0)] },
+{ cx: 0, cy: 1.56, cz: 0.020, rx: 0.058, rz: 0.060, j0: 4, j1: 3, w0: 0.85, part: 0 },
+], 16);
+const hSegU = 28, hSegV = 22;
+const hPts = [];
+const hNormals = [];
+for (let iv = 0; iv <= hSegV; iv++) {
+const v = iv / hSegV;
+const phi = v * Math.PI - Math.PI * 0.5;
+const cp = Math.cos(phi), sp = Math.sin(phi);
+const pRow = [];
+const nRow = [];
+for (let iu = 0; iu <= hSegU; iu++) {
+const u = iu / hSegU;
+const th = u * Math.PI * 2;
+const ct = Math.cos(th), st = Math.sin(th);
+let x = cp * ct * 0.106;
+let y = 1.676 + sp * 0.128 - (sp < -0.45 ? (-sp - 0.45) * 0.042 : 0);
+let z = 0.02 + cp * st * 0.118 + (sp < -0.45 && st > 0 ? (-sp - 0.45) * 0.014 * st : 0);
+let part = 0;
+const hairLine = 0.24 + 0.06 * st;
+const isHair = (sp > hairLine) || (st < -0.02 && sp > -0.20);
+if (isHair) {
+const tuft = 0.005 + 0.002 * Math.sin(th * 6.0 + sp * 8.0);
+x += cp * ct * tuft;
+y += sp * tuft;
+z += cp * st * tuft;
+part = 7;
+} else if (st > 0.05) {
+const front = Math.pow(st, 1.35);
+const brow = Math.exp(-Math.pow((sp - 0.20) * 8.0, 2)) * front;
+z += brow * 0.012;
+const eyeDist = Math.hypot(Math.abs(ct) - 0.34, (sp - 0.06) * 1.45);
+const socket = Math.exp(-eyeDist * eyeDist * 28.0) * front;
+z -= socket * 0.013;
+const noseBridge = Math.exp(-ct * ct * 65.0) * Math.exp(-Math.pow((sp + 0.01) * 6.5, 2)) * front;
+const noseTip = Math.exp(-ct * ct * 38.0) * Math.exp(-Math.pow((sp + 0.11) * 14.0, 2)) * front;
+z += noseBridge * 0.022 + noseTip * 0.015;
+const zygoma = Math.exp(-Math.pow(Math.abs(ct) - 0.45, 2) * 24) * Math.exp(-Math.pow(sp + 0.08, 2) * 28) * front;
+const hollowCheek = Math.exp(-Math.pow(Math.abs(ct) - 0.46, 2) * 18) * Math.exp(-Math.pow(sp + 0.26, 2) * 18) * front;
+z += zygoma * 0.012 - hollowCheek * 0.013;
+x *= (1 - hollowCheek * 0.14);
+if (sp < -0.26) {
+z += (-sp - 0.26) * 0.018 * front * (1 - Math.abs(ct) * 0.30);
+y -= (-sp - 0.26) * 0.015;
+}
+const mDx = Math.abs(ct) / 0.20;
+const mDy = Math.abs(sp + 0.34) / 0.052;
+const mR2 = mDx * mDx + mDy * mDy;
+if (mR2 < 1.6 && st > 0.65) {
+const rim = Math.exp(-Math.pow(Math.sqrt(mR2) - 1.05, 2) * 10.0);
+z += rim * 0.006;
+}
+if (mR2 < 1.0 && st > 0.72) {
+const cav = (1.0 - mR2);
+z -= cav * 0.011;
+if (mR2 > 0.42 && Math.abs(Math.sin(ct * 42.0)) > 0.18) {
+part = 6;
+} else {
+part = 4;
+}
+}
+}
+pRow.push([x, y, z, u, v, part]);
+nRow.push([0, 0, 0]);
+}
+hPts.push(pRow);
+hNormals.push(nRow);
+}
+for (let iv = 0; iv < hSegV; iv++) {
+for (let iu = 0; iu < hSegU; iu++) {
+const pA = hPts[iv][iu], pB = hPts[iv][iu + 1], pC = hPts[iv + 1][iu + 1], pD = hPts[iv + 1][iu];
+const accum = (p0, p1, p2, n0, n1, n2) => {
+const ax = p1[0]-p0[0], ay = p1[1]-p0[1], az = p1[2]-p0[2];
+const bx = p2[0]-p0[0], by = p2[1]-p0[1], bz = p2[2]-p0[2];
+const cx = ay*bz - az*by, cy = az*bx - ax*bz, cz = ax*by - ay*bx;
+n0[0]+=cx; n0[1]+=cy; n0[2]+=cz;
+n1[0]+=cx; n1[1]+=cy; n1[2]+=cz;
+n2[0]+=cx; n2[1]+=cy; n2[2]+=cz;
+};
+accum(pA, pD, pC, hNormals[iv][iu], hNormals[iv + 1][iu], hNormals[iv + 1][iu + 1]);
+accum(pA, pC, pB, hNormals[iv][iu], hNormals[iv + 1][iu + 1], hNormals[iv][iu + 1]);
+}
+}
+for (let iv = 0; iv <= hSegV; iv++) {
+const n0 = hNormals[iv][0], n1 = hNormals[iv][hSegU];
+const sx = n0[0]+n1[0], sy = n0[1]+n1[1], sz = n0[2]+n1[2];
+n0[0]=sx; n0[1]=sy; n0[2]=sz;
+n1[0]=sx; n1[1]=sy; n1[2]=sz;
+}
+const hRows = [];
+for (let iv = 0; iv <= hSegV; iv++) {
+const row = [];
+for (let iu = 0; iu <= hSegU; iu++) {
+const p = hPts[iv][iu], n = hNormals[iv][iu];
+const nl = Math.hypot(n[0], n[1], n[2]) || 1;
+row.push(addV(p[0], p[1], p[2], n[0]/nl, n[1]/nl, n[2]/nl, p[3], p[4], 4, 3, 0.95, 0.05, p[5]));
+}
+hRows.push(row);
+}
+for (let iv = 0; iv < hSegV; iv++) {
+for (let iu = 0; iu < hSegU; iu++) {
+const a = hRows[iv][iu], b = hRows[iv][iu + 1];
+const c = hRows[iv + 1][iu + 1], d = hRows[iv + 1][iu];
+idx.push(a, d, c, a, c, b);
+}
+}
+addEllipsoid(-0.106, 1.674, 0.015, 0.014, 0.028, 0.018, 4, 0, 8, 6);
+addEllipsoid( 0.106, 1.674, 0.015, 0.014, 0.028, 0.018, 4, 0, 8, 6);
+addEllipsoid(-0.036, 1.684, 0.120, 0.014, 0.013, 0.012, 4, 3, 10, 8);
+addEllipsoid( 0.036, 1.684, 0.120, 0.014, 0.013, 0.012, 4, 3, 10, 8);
+for (const side of [-1, 1]) {
+const bUp = side < 0 ? 5 : 7;
+const bFo = side < 0 ? 6 : 8;
+const sx = side * 0.204;
+addLoft([
+{ cx: side * 0.165, cy: 1.38, cz: 0.015, rx: 0.068, rz: 0.072, j0: 2, j1: bUp, w0: 0.85, part: 1, capTop: true },
+{ cx: sx,           cy: 1.36, cz: 0.015, rx: 0.060, rz: 0.062, j0: 2, j1: bUp, w0: 0.45, part: 1 },
+{ cx: sx + side * 0.010, cy: 1.28, cz: 0.012, rx: 0.054, rz: 0.056, j0: bUp, j1: 2, w0: 0.80, part: 1 },
+{ cx: sx + side * 0.012, cy: 1.13, cz: 0.010, rx: 0.052, rz: 0.054, j0: bUp, j1: bFo, w0: 0.55, part: 1 },
+{ cx: sx + side * 0.012, cy: 1.03, cz: 0.004, rx: 0.054, rz: 0.055, j0: bFo, j1: bUp, w0: 0.78, part: 1, ragged: 0.018, capBot: true },
+], 14);
+addLoft([
+{ cx: sx + side * 0.012, cy: 1.04, cz: 0.004, rx: 0.039, rz: 0.039, j0: bFo, j1: bUp, w0: 0.80, part: 0, capTop: true },
+{ cx: sx + side * 0.012, cy: 0.98, cz: 0.004, rx: 0.038, rz: 0.038, j0: bFo, j1: bFo, w0: 1.0, part: 0 },
+{ cx: sx + side * 0.010, cy: 0.89, cz: 0.010, rx: 0.034, rz: 0.032, j0: bFo, j1: bFo, w0: 1.0, part: 0 },
+], 12);
+addEllipsoid(sx + side * 0.010, 0.848, 0.016, 0.028, 0.044, 0.036, bFo, 0, 10, 8);
+addLoft([
+{ cx: sx - side * 0.004, cy: 0.855, cz: 0.042, rx: 0.012, rz: 0.012, j0: bFo, part: 0, capBot: true },
+{ cx: sx - side * 0.014, cy: 0.820, cz: 0.056, rx: 0.0095, rz: 0.0095, j0: bFo, part: 0, capTop: true },
+], 7);
+for (let f = -1.5; f <= 1.5; f += 1) {
+const fLen = 1.0 - Math.abs(f) * 0.14;
+addLoft([
+{ cx: sx + side * 0.010, cy: 0.808, cz: 0.016 + f * 0.012, rx: 0.010, rz: 0.0085, j0: bFo, part: 0, capBot: true },
+{ cx: sx + side * 0.000, cy: 0.774 - 0.006 * fLen, cz: 0.025 + f * 0.012, rx: 0.0082, rz: 0.0075, j0: bFo, part: 0 },
+{ cx: sx - side * 0.018, cy: 0.752 - 0.008 * fLen, cz: 0.033 + f * 0.012, rx: 0.0068, rz: 0.0065, j0: bFo, part: 0, capTop: true },
+], 7);
+}
+}
+function addBoot(lx, bCa) {
+const segs = 16;
+const slices = [
+{ z: -0.072, cy: 0.048, rx: 0.048, ry: 0.048 },
+{ z: -0.018, cy: 0.056, rx: 0.054, ry: 0.056 },
+{ z:  0.026, cy: 0.046, rx: 0.048, ry: 0.042 },
+{ z:  0.095, cy: 0.042, rx: 0.056, ry: 0.038 },
+{ z:  0.155, cy: 0.030, rx: 0.050, ry: 0.024 },
+{ z:  0.184, cy: 0.020, rx: 0.036, ry: 0.016 },
+];
+const rIdx = [];
+for (let s = 0; s < slices.length; s++) {
+const sl = slices[s];
+const row = [];
+for (let i = 0; i <= segs; i++) {
+const a = (i / segs) * Math.PI * 2;
+const ca = Math.cos(a), sa = Math.sin(a);
+const yRaw = sl.cy + sa * sl.ry;
+const isSole = yRaw < 0.028;
+const y = Math.max(0.000, yRaw);
+const welt = isSole ? 1.16 : 0.96;
+const ridge = (s >= 2 && s <= 4 && sa > 0.5) ? Math.exp(-ca * ca * 5.0) * 0.010 : 0;
+const x = lx + ca * sl.rx * welt;
+const yR = y + ridge;
+const ny = yRaw < 0.005 ? -0.95 : sa;
+const nx = yRaw < 0.005 ? ca * 0.3 : ca;
+const nl = Math.hypot(nx, ny) || 1;
+row.push(addV(x, yR, sl.z, nx / nl, ny / nl, s === slices.length - 1 ? 0.5 : (s === 0 ? -0.5 : 0), i / segs, s / (slices.length - 1), bCa, bCa, 1, 0, 5));
+}
+rIdx.push(row);
+}
+for (let s = 0; s < rIdx.length - 1; s++) {
+for (let i = 0; i < segs; i++) {
+const a = rIdx[s][i], b = rIdx[s][i + 1], c = rIdx[s + 1][i + 1], d = rIdx[s + 1][i];
+idx.push(a, b, c, a, c, d);
+}
+}
+const cBack = addV(lx, 0.048, -0.074, 0, 0, -1, 0.5, 0, bCa, bCa, 1, 0, 5);
+for (let i = 0; i < segs; i++) idx.push(cBack, rIdx[0][i + 1], rIdx[0][i]);
+const cFront = addV(lx, 0.022, 0.182, 0, 0, 1, 0.5, 1, bCa, bCa, 1, 0, 5);
+const last = rIdx[rIdx.length - 1];
+for (let i = 0; i < segs; i++) idx.push(cFront, last[i], last[i + 1]);
+}
+for (const side of [-1, 1]) {
+const bTh = side < 0 ? 9 : 11;
+const bCa = side < 0 ? 10 : 12;
+const lx = side * 0.112;
+addLoft([
+{ cx: lx, cy: 0.88, cz: 0.00, rx: 0.092, rz: 0.098, j0: bTh, j1: 0, w0: 0.72, part: 2, capTop: true },
+{ cx: lx, cy: 0.68, cz: 0.01, rx: 0.080, rz: 0.084, j0: bTh, j1: bTh, w0: 1.0, part: 2 },
+{ cx: lx, cy: 0.50, cz: 0.012, rx: 0.068, rz: 0.072, j0: bTh, j1: bCa, w0: 0.55, part: 2 },
+{ cx: lx, cy: 0.34, cz: -0.014, rx: 0.066, rz: 0.070, j0: bCa, j1: bTh, w0: 0.9, part: 2 },
+{ cx: lx, cy: 0.175, cz: 0.00, rx: 0.060, rz: 0.062, j0: bCa, j1: bCa, w0: 1.0, part: 2, ragged: 0.018, capBot: true },
+], 14);
+addLoft([
+{ cx: lx, cy: 0.185, cz: 0.00, rx: 0.044, rz: 0.048, j0: bCa, j1: bCa, w0: 1.0, part: 5, capTop: true },
+{ cx: lx, cy: 0.05,  cz: 0.00, rx: 0.047, rz: 0.052, j0: bCa, j1: bCa, w0: 1.0, part: 5, capBot: true },
+], 12);
+addBoot(lx, bCa);
+}
+const n = partArr.length;
+const buf = new ArrayBuffer(n * 44);
+const f32 = new Float32Array(buf);
+const u32 = new Uint32Array(buf);
+for (let i = 0; i < n; i++) {
+const fo = i * 11;
+const vo = i * 8;
+f32[fo]   = verts[vo];
+f32[fo+1] = verts[vo+1];
+f32[fo+2] = verts[vo+2];
+f32[fo+3] = verts[vo+3];
+f32[fo+4] = verts[vo+4];
+f32[fo+5] = verts[vo+5];
+f32[fo+6] = verts[vo+6];
+f32[fo+7] = verts[vo+7];
+u32[fo+8] = jointsArr[i];
+u32[fo+9] = weightsArr[i];
+u32[fo+10] = partArr[i];
+}
+return {
+vertexData: buf,
+indexData: new Uint32Array(idx),
+indexCount: idx.length,
+};
+}
+function buildGunMesh() {
+const mb = new MeshBuilder();
+const MAT_GLASS = 5, MAT_WOOD = 6, MAT_METAL = 9, MAT_TIRE = 8, MAT_LAMP = 10;
+const gunSteel = packMatColor(MAT_METAL, 48, 52, 60);
+const gunDark  = packMatColor(MAT_TIRE, 24, 26, 32);
+const gunAnod  = packMatColor(MAT_METAL, 34, 38, 44);
+const barrel   = packMatColor(MAT_METAL, 68, 74, 82);
+const sleeveCol = packMatColor(MAT_WOOD, 42, 52, 38);
+const cuffCol   = packMatColor(MAT_TIRE, 36, 40, 44);
+const gloveCol  = packMatColor(MAT_WOOD, 114, 102, 86);
+const knuckleCol = packMatColor(MAT_TIRE, 52, 56, 64);
+const opticGlass = packMatColor(MAT_GLASS, 40, 95, 130);
+const redDot   = packMatColor(MAT_LAMP, 255, 45, 35);
+const recProf = [
+[-0.017, -0.028], [0.017, -0.028], [0.023, -0.014], [0.023, 0.022],
+[0.015, 0.036], [-0.015, 0.036], [-0.023, 0.022], [-0.023, -0.014]
+];
+mb.extrudeXY(0, 0.002, -0.08, recProf, 0.23, gunAnod);
+mb.extrudeXY(0, -0.020, -0.145, [[-0.017, -0.020], [0.017, -0.020], [0.020, 0.010], [-0.020, 0.010]], 0.074, gunSteel);
+mb.box(0, -0.042, -0.056, 0.008, 0.004, 0.062, gunSteel);
+mb.boxRot(0, -0.026, -0.042, 0.005, 0.022, 0.006, barrel, 0.35, 0);
+mb.box(0.024, 0.012, -0.09, 0.004, 0.016, 0.070, barrel);
+mb.box(-0.024, 0.012, -0.08, 0.004, 0.014, 0.055, gunSteel);
+mb.box(0.026, 0.016,  0.00, 0.008, 0.010, 0.022, gunSteel);
+mb.box(0, 0.026, 0.035, 0.042, 0.008, 0.014, barrel);
+const hgProf = [
+[-0.014, -0.016], [0.014, -0.016], [0.022, -0.002], [0.022, 0.024],
+[0.013, 0.036], [-0.013, 0.036], [-0.022, 0.024], [-0.022, -0.002]
+];
+mb.extrudeXY(0, 0.004, -0.32, hgProf, 0.25, gunDark);
+for (let z = -0.22; z >= -0.42; z -= 0.045) {
+mb.box(0, 0.012, z, 0.046, 0.010, 0.022, gunAnod);
+}
+mb.box(0, 0.037, -0.19, 0.016, 0.003, 0.44, gunAnod);
+for (let z = 0.01; z >= -0.42; z -= 0.020) {
+mb.box(0, 0.0395, z, 0.019, 0.003, 0.009, gunSteel);
+}
+mb.sweepTube([[0, 0.014, -0.20, 0.012], [0, 0.014, -0.56, 0.011]], 14, barrel);
+mb.box(0, 0.016, -0.455, 0.022, 0.028, 0.026, gunSteel);
+mb.sweepTube([
+[0, 0.014, -0.550, 0.019], [0, 0.014, -0.565, 0.020],
+[0, 0.014, -0.665, 0.020], [0, 0.014, -0.678, 0.016]
+], 16, gunDark);
+mb.sweepTube([[0, 0.014, -0.585, 0.0208], [0, 0.014, -0.595, 0.0208]], 16, gunSteel);
+mb.sweepTube([[0, 0.008, 0.03, 0.014], [0, 0.008, 0.25, 0.013]], 14, gunSteel);
+mb.sweepTube([[0, -0.012, 0.14, 0.009], [0, -0.034, 0.24, 0.009], [0, 0.006, 0.25, 0.011]], 10, gunDark);
+mb.sweepTube([
+[0, -0.020, -0.018, 0.016], [0, -0.060, -0.002, 0.014], [0, -0.098, 0.014, 0.015],
+], 12, gunDark);
+mb.sweepTube([
+[0, -0.014, -0.32, 0.012], [0, -0.042, -0.305, 0.010],
+], 10, gunDark);
+mb.sweepTube([
+[-0.022, 0.045, -0.092, 0.0045],
+[-0.022, 0.072, -0.092, 0.0045],
+[-0.014, 0.086, -0.092, 0.0042],
+[ 0.014, 0.086, -0.092, 0.0042],
+[ 0.022, 0.072, -0.092, 0.0045],
+[ 0.022, 0.045, -0.092, 0.0045],
+], 10, gunAnod);
+mb.box(0, 0.045, -0.090, 0.046, 0.006, 0.056, gunSteel);
+mb.box(0.026, 0.056, -0.090, 0.006, 0.010, 0.010, barrel);
+mb.box(0, 0.065, -0.090, 0.0014, 0.0014, 0.002, redDot);
+mb.box(-0.006, 0.065, -0.090, 0.0022, 0.0008, 0.002, redDot);
+mb.box( 0.006, 0.065, -0.090, 0.0022, 0.0008, 0.002, redDot);
+mb.box(0, 0.071, -0.090, 0.0008, 0.0022, 0.002, redDot);
+mb.box(0, 0.059, -0.090, 0.0008, 0.0022, 0.002, redDot);
+mb.sweepTube([
+[-0.30, -0.220,  0.020, 0.048],
+[-0.21, -0.155, -0.080, 0.044],
+[-0.14, -0.085, -0.150, 0.040],
+[-0.085, -0.046, -0.195, 0.035],
+[-0.052, -0.026, -0.228, 0.029],
+], 14, sleeveCol);
+mb.sweepTube([
+[-0.050, -0.024, -0.224, 0.027],
+[-0.042, -0.015, -0.246, 0.024],
+], 12, cuffCol);
+mb.sweepTube([
+[-0.040, -0.013, -0.246, 0.024],
+[-0.034, -0.004, -0.286, 0.023],
+], 12, gloveCol);
+mb.sweepTube([
+[-0.038, -0.004, -0.258, 0.014],
+[-0.037, -0.002, -0.304, 0.013],
+], 10, knuckleCol);
+for (let f = 0; f < 4; f++) {
+const fz = -0.258 - f * 0.015;
+mb.sweepTube([
+[-0.036, -0.006, fz, 0.0085],
+[-0.026, -0.025, fz, 0.0082],
+[-0.002, -0.030, fz, 0.0076],
+[ 0.020, -0.016, fz, 0.0065],
+], 10, gloveCol);
+}
+mb.sweepTube([
+[-0.034, 0.012, -0.256, 0.0092],
+[-0.026, 0.024, -0.286, 0.0086],
+[-0.020, 0.025, -0.318, 0.0070],
+], 10, gloveCol);
+mb.sweepTube([
+[0.054, -0.112, 0.088, 0.038],
+[0.018, -0.064, 0.036, 0.030],
+], 12, sleeveCol);
+mb.sweepTube([
+[0.015, -0.060, 0.032, 0.025],
+[-0.002, -0.042, 0.012, 0.023],
+], 12, cuffCol);
+mb.sweepTube([
+[-0.004, -0.040, 0.010, 0.022],
+[-0.010, -0.042, -0.014, 0.020],
+[-0.014, -0.056, -0.016, 0.018],
+], 12, gloveCol);
+mb.sweepTube([
+[-0.022, -0.030, -0.004, 0.010],
+[-0.024, -0.056, -0.008, 0.009],
+], 8, knuckleCol);
+mb.sweepTube([
+[-0.012, -0.024, 0.008, 0.0085],
+[-0.020, -0.014, -0.014, 0.0078],
+], 10, gloveCol);
+for (let f = 0; f < 3; f++) {
+const fy = -0.042 - f * 0.014;
+mb.sweepTube([
+[-0.016, fy, -0.012 + f * 0.005, 0.0076],
+[-0.006, fy, -0.030 + f * 0.005, 0.0072],
+[ 0.012, fy, -0.020 + f * 0.005, 0.0064],
+], 10, gloveCol);
+}
+mb.sweepTube([
+[-0.014, -0.026, -0.014, 0.0072],
+[-0.014, -0.024, -0.040, 0.0068],
+[-0.002, -0.026, -0.048, 0.0058],
+], 10, gloveCol);
+const mainEnd = mb.idx.length;
+mb.boxRot(0, -0.055, -0.148, 0.024, 0.075, 0.064, gunDark, -0.10, 0, 0);
+mb.boxRot(0, -0.118, -0.160, 0.024, 0.068, 0.062, gunSteel, -0.22, 0, 0);
+mb.boxRot(0, -0.152, -0.168, 0.028, 0.012, 0.068, gunAnod, -0.22, 0, 0);
+const magEnd = mb.idx.length;
+const gb = mb.vCount();
+mb.addV(-0.019, 0.048, -0.092, 0, 0, 1, 0, 0, opticGlass);
+mb.addV( 0.019, 0.048, -0.092, 0, 0, 1, 1, 0, opticGlass);
+mb.addV( 0.019, 0.081, -0.092, 0, 0, 1, 1, 1, opticGlass);
+mb.addV(-0.019, 0.081, -0.092, 0, 0, 1, 0, 1, opticGlass);
+mb.quad(gb, gb + 1, gb + 2, gb + 3);
+const glassEnd = mb.idx.length;
+const bufs = mb.toBuffers();
+return {
+...bufs,
+mainCount: mainEnd,
+magOffset: mainEnd * 4,
+magCount: magEnd - mainEnd,
+glassStart: magEnd,
+glassCount: glassEnd - magEnd,
+};
+}
+class SoundEngine {
+constructor() {
+this.ctx = null;
+this.noiseBuf = null;
+this.master = null;
+}
+unlock() {
+if (this.ctx) {
+if (this.ctx.state === 'suspended') this.ctx.resume();
+return;
+}
+const AC = window.AudioContext || window.webkitAudioContext;
+if (!AC) return;
+this.ctx = new AC();
+this.master = this.ctx.createGain();
+this.master.gain.value = 0.45;
+this.master.connect(this.ctx.destination);
+const sr = this.ctx.sampleRate;
+const len = (sr * 0.5) | 0;
+this.noiseBuf = this.ctx.createBuffer(1, len, sr);
+const d = this.noiseBuf.getChannelData(0);
+for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+}
+playShot() {
+if (!this.ctx || this.ctx.state !== 'running') return;
+const t = this.ctx.currentTime;
+const ns = this.ctx.createBufferSource();
+ns.buffer = this.noiseBuf;
+const bp = this.ctx.createBiquadFilter();
+bp.type = 'bandpass';
+bp.frequency.setValueAtTime(1600, t);
+bp.frequency.exponentialRampToValueAtTime(280, t + 0.14);
+bp.Q.value = 0.7;
+const ng = this.ctx.createGain();
+ng.gain.setValueAtTime(0.9, t);
+ng.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+ns.connect(bp); bp.connect(ng); ng.connect(this.master);
+ns.start(t); ns.stop(t + 0.19);
+const osc = this.ctx.createOscillator();
+osc.type = 'triangle';
+osc.frequency.setValueAtTime(165, t);
+osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+const og = this.ctx.createGain();
+og.gain.setValueAtTime(0.85, t);
+og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+osc.connect(og); og.connect(this.master);
+osc.start(t); osc.stop(t + 0.12);
+}
+playClick(pitch = 720) {
+if (!this.ctx || this.ctx.state !== 'running') return;
+const t = this.ctx.currentTime;
+const osc = this.ctx.createOscillator();
+osc.type = 'square';
+osc.frequency.setValueAtTime(pitch, t);
+osc.frequency.exponentialRampToValueAtTime(pitch * 0.45, t + 0.03);
+const g = this.ctx.createGain();
+g.gain.setValueAtTime(0.18, t);
+g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+osc.connect(g); g.connect(this.master);
+osc.start(t); osc.stop(t + 0.04);
+}
+playReload() {
+if (!this.ctx || this.ctx.state !== 'running') return;
+const t = this.ctx.currentTime;
+const steps = [0.02, 520, 0.48, 680, 0.85, 920];
+for (let i = 0; i < 6; i += 2) {
+const osc = this.ctx.createOscillator();
+osc.type = 'triangle';
+osc.frequency.setValueAtTime(steps[i + 1], t + steps[i]);
+osc.frequency.exponentialRampToValueAtTime(steps[i + 1] * 0.5, t + steps[i] + 0.04);
+const g = this.ctx.createGain();
+g.gain.setValueAtTime(0.22, t + steps[i]);
+g.gain.exponentialRampToValueAtTime(0.001, t + steps[i] + 0.05);
+osc.connect(g); g.connect(this.master);
+osc.start(t + steps[i]); osc.stop(t + steps[i] + 0.06);
+}
+}
+playHit(headshot = false) {
+if (!this.ctx || this.ctx.state !== 'running') return;
+const t = this.ctx.currentTime;
+const osc = this.ctx.createOscillator();
+osc.type = 'sine';
+osc.frequency.setValueAtTime(headshot ? 320 : 120, t);
+osc.frequency.exponentialRampToValueAtTime(55, t + 0.07);
+const g = this.ctx.createGain();
+g.gain.setValueAtTime(headshot ? 0.35 : 0.25, t);
+g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+osc.connect(g); g.connect(this.master);
+osc.start(t); osc.stop(t + 0.09);
+}
+}
+const MAX_ZOMBIES = 18;
+const BONES_PER_ZOMBIE = 13;
+const MAX_PARTICLES = 128;
+const MAG_SIZE = 15;
+const FIRE_COOLDOWN = 0.145;
+const RELOAD_TIME = 1.05;
+const QUERY_SLOTS = 4;
+const _proj = new Float32Array(16);
+const _view = new Float32Array(16);
+const _vp = new Float32Array(16);
+const _invVP = new Float32Array(16);
+const _gunProj = new Float32Array(16);
+const _gunModel = new Float32Array(16);
+const _gunCamInv = new Float32Array(16);
+const _gunMvp = new Float32Array(16);
+const _gunMagModel = new Float32Array(16);
+const _gunMagMvp = new Float32Array(16);
+const _zRoot = new Float32Array(16);
+const _zPelvis = new Float32Array(16);
+const _zSpine = new Float32Array(16);
+const _zChest = new Float32Array(16);
+const _zNeck = new Float32Array(16);
+const _zHead = new Float32Array(16);
+const _zTmp = new Float32Array(16);
+const _shP = new Float32Array(16);
+const _shV = new Float32Array(16);
+const _shVP = new Float32Array(16);
+const _cmdArr = [null];
+const FIXED_POSES = [
+[ 0.3, 1.65,  20.5, -0.4, 1.4, -18.0, 1],
+[-2.2, 1.52, -22.2, -4.4, 1.32, -27.6, 0],
+[-4.8, 1.85,   5.5, -15.0, 2.8,  11.0, 0],
+[ 2.4, 1.12, -33.2,  5.5, 0.9, -27.5, 0],
+[ 0.0, 2.15, -52.5,  0.0, 1.2, -67.5, 0],
+[ 6.2, 8.20,  42.0, -1.0, 1.4, -14.0, 0],
+];
+function evalFlythrough(t, outPos, outLook) {
+const u = (t % 60.0) / 60.0;
+const ang = u * Math.PI * 2.0;
+const z = 50.0 * Math.cos(ang);
+const x = Math.sin(ang * 2.0) * 3.1 + Math.sin(ang * 3.0) * 0.7;
+const y = 1.72 + Math.max(0, Math.sin(ang * 2.0 - 0.5)) * 2.6;
+const dz = -Math.sin(ang);
+const lookZ = z + (dz >= 0 ? 14.0 : -14.0);
+const lookX = x * 0.35 + Math.sin(ang * 4.0) * 3.2;
+const lookY = 1.35 + Math.sin(ang * 2.0) * 0.25;
+outPos[0] = x; outPos[1] = y; outPos[2] = z;
+outLook[0] = lookX; outLook[1] = lookY; outLook[2] = lookZ;
+}
+async function startGame() {
+const canvas = document.getElementById('c');
+const overlay = document.getElementById('ov');
+const hudEl = document.getElementById('hud');
+const ovSub = document.getElementById('ov-sub');
+const btnPlay = document.getElementById('btn-play');
+const btnRestart = document.getElementById('btn-restart');
+const ovHint = document.getElementById('ov-hint');
+const hudAmmo = document.getElementById('ammo');
+const hudHp = document.getElementById('hp');
+const hudKills = document.getElementById('kills');
+const hudZoom = document.getElementById('zoom');
+const hudMsg = document.getElementById('msg');
+const hudCross = document.getElementById('xh');
+const hitMark = document.getElementById('hm');
+const dmgVign = document.getElementById('dv');
+if (!navigator.gpu) {
+overlay.innerHTML = '<h1>WebGPU Not Supported</h1><p>Please open in Chrome 113+ on macOS/Windows/Linux.</p>';
+return;
+}
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) {
+overlay.innerHTML = '<h1>No WebGPU Adapter Found</h1>';
+return;
+}
+const hasTimestamp = adapter.features.has('timestamp-query');
+const reqFeatures = hasTimestamp ? ['timestamp-query'] : [];
+const device = await adapter.requestDevice({ requiredFeatures: reqFeatures });
+const ctx = canvas.getContext('webgpu');
+const format = navigator.gpu.getPreferredCanvasFormat();
+const params = new URLSearchParams(location.search);
+const poseParam = params.has('pose') ? parseInt(params.get('pose'), 10) : -1;
+const isFlythrough = params.get('flythrough') === '1';
+const isBench = params.get('bench') === '1';
+const hideHud = poseParam >= 0 || isFlythrough || params.get('hud') === '0';
+if (hideHud) {
+overlay.style.display = 'none';
+hudEl.style.display = 'none';
+}
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+let W = Math.min(2560, Math.round((window.innerWidth || 2560) * dpr));
+let H = Math.min(1440, Math.round((window.innerHeight || 1440) * dpr));
+if (params.get('res') === '2560x1440' || poseParam >= 0 || isFlythrough || isBench) {
+W = 2560; H = 1440;
+}
+canvas.width = W;
+canvas.height = H;
+ctx.configure({ device, format, alphaMode: 'opaque' });
+const world = buildWorld();
+const zMesh = buildZombieMesh();
+const gMesh = buildGunMesh();
+const sfx = new SoundEngine();
+function makeBuf(data, usage) {
+const b = device.createBuffer({ size: (data.byteLength + 3) & ~3, usage, mappedAtCreation: true });
+new Uint8Array(b.getMappedRange()).set(new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength));
+b.unmap();
+return b;
+}
+const worldVB = makeBuf(world.mesh.vertexData, GPUBufferUsage.VERTEX);
+const worldIB = makeBuf(world.mesh.indexData, GPUBufferUsage.INDEX);
+const zVB = makeBuf(zMesh.vertexData, GPUBufferUsage.VERTEX);
+const zIB = makeBuf(zMesh.indexData, GPUBufferUsage.INDEX);
+const gVB = makeBuf(gMesh.vertexData, GPUBufferUsage.VERTEX);
+const gIB = makeBuf(gMesh.indexData, GPUBufferUsage.INDEX);
+const fxVertsF32 = new Float32Array(MAX_PARTICLES * 6 * 9);
+const fxVB = device.createBuffer({
+size: fxVertsF32.byteLength,
+usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+});
+const frameUniformF32 = new Float32Array(300);
+const frameUB = device.createBuffer({ size: 1200, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+const shadowUniformF32 = new Float32Array(8 * 64);
+const shadowUB = device.createBuffer({ size: 2048, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+const gunUniformF32 = new Float32Array(32);
+const gunUB = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+const zBonesF32 = new Float32Array(MAX_ZOMBIES * BONES_PER_ZOMBIE * 16);
+const zBonesSB = device.createBuffer({ size: zBonesF32.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+const zInstsF32 = new Float32Array(MAX_ZOMBIES * 8);
+const zInstsSB = device.createBuffer({ size: zInstsF32.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+mat4PerspectiveZO(_shP, (160 * Math.PI) / 180, 1.0, 0.35, 26.0);
+for (let i = 0; i < 8; i++) {
+const lt = world.lights[i];
+const [lx, ly, lz] = lt.pos;
+const [dx, dy, dz] = lt.dir;
+mat4LookAt(_shV, lx, ly, lz, lx + dx, ly + dy, lz + dz, 0, 0, 1);
+mat4Mul(_shVP, 0, _shP, 0, _shV, 0);
+shadowUniformF32.set(_shVP, i * 64);
+const lo = 44 + i * 32;
+frameUniformF32[lo + 0] = lx;
+frameUniformF32[lo + 1] = ly;
+frameUniformF32[lo + 2] = lz;
+frameUniformF32[lo + 3] = lt.radius;
+frameUniformF32[lo + 4] = dx;
+frameUniformF32[lo + 5] = dy;
+frameUniformF32[lo + 6] = dz;
+frameUniformF32[lo + 7] = 0.34;
+frameUniformF32[lo + 8] = lt.color[0];
+frameUniformF32[lo + 9] = lt.color[1];
+frameUniformF32[lo + 10] = lt.color[2];
+frameUniformF32[lo + 11] = lt.intensity;
+frameUniformF32.set(_shVP, lo + 12);
+const col = i & 3;
+const row = i >> 2;
+frameUniformF32[lo + 28] = col * 0.25;
+frameUniformF32[lo + 29] = row * 0.5;
+frameUniformF32[lo + 30] = 0.25;
+frameUniformF32[lo + 31] = 0.5;
+}
+device.queue.writeBuffer(shadowUB, 0, shadowUniformF32);
+const shadowTex = device.createTexture({
+size: [2048, 1024],
+format: 'depth32float',
+usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+});
+const shadowView = shadowTex.createView();
+const msaaColorTex = device.createTexture({
+size: [W, H],
+sampleCount: 4,
+format: 'rgba16float',
+usage: GPUTextureUsage.RENDER_ATTACHMENT,
+});
+const msaaColorView = msaaColorTex.createView();
+const msaaDepthTex = device.createTexture({
+size: [W, H],
+sampleCount: 4,
+format: 'depth24plus',
+usage: GPUTextureUsage.RENDER_ATTACHMENT,
+});
+const msaaDepthView = msaaDepthTex.createView();
+const sceneColorTex = device.createTexture({
+size: [W, H],
+format: 'rgba16float',
+usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+});
+const sceneColorView = sceneColorTex.createView();
+const bloomSizes = [
+[W >> 1, H >> 1],
+[W >> 2, H >> 2],
+[W >> 3, H >> 3],
+[W >> 2, H >> 2],
+];
+const bloomTexs = bloomSizes.map(([bw, bh]) => device.createTexture({
+size: [Math.max(1, bw), Math.max(1, bh)],
+format: 'rgba16float',
+usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+}));
+const bloomViews = bloomTexs.map(t => t.createView());
+const shadowSamp = device.createSampler({
+compare: 'less-equal',
+magFilter: 'linear',
+minFilter: 'linear',
+});
+const linSamp = device.createSampler({
+magFilter: 'linear',
+minFilter: 'linear',
+addressModeU: 'clamp-to-edge',
+addressModeV: 'clamp-to-edge',
+});
+const sceneMod = device.createShaderModule({ code: SCENE_WGSL });
+const postMod = device.createShaderModule({ code: POST_WGSL });
+const bglFrame = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+{ binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+{ binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+],
+});
+const bglShadowLight = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true } },
+],
+});
+const bglZombies = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+{ binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+],
+});
+const bglGun = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
+],
+});
+const bglBloom = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+{ binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+],
+});
+const bglBloomUp = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+{ binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+{ binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+],
+});
+const bglTonemap = device.createBindGroupLayout({
+entries: [
+{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+{ binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+{ binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+{ binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+],
+});
+const bglEmpty = device.createBindGroupLayout({ entries: [] });
+const plShadow = device.createPipelineLayout({ bindGroupLayouts: [bglEmpty, bglShadowLight, bglZombies] });
+const plScene = device.createPipelineLayout({ bindGroupLayouts: [bglFrame, bglShadowLight, bglZombies, bglGun] });
+const plBloom = device.createPipelineLayout({ bindGroupLayouts: [bglBloom] });
+const plBloomUp = device.createPipelineLayout({ bindGroupLayouts: [bglBloomUp] });
+const plTonemap = device.createPipelineLayout({ bindGroupLayouts: [bglTonemap] });
+const worldVBL = {
+arrayStride: 36,
+attributes: [
+{ shaderLocation: 0, offset: 0, format: 'float32x3' },
+{ shaderLocation: 1, offset: 12, format: 'float32x3' },
+{ shaderLocation: 2, offset: 24, format: 'float32x2' },
+{ shaderLocation: 3, offset: 32, format: 'uint32' },
+],
+};
+const zombieVBL = {
+arrayStride: 44,
+attributes: [
+{ shaderLocation: 0, offset: 0, format: 'float32x3' },
+{ shaderLocation: 1, offset: 12, format: 'float32x3' },
+{ shaderLocation: 2, offset: 24, format: 'float32x2' },
+{ shaderLocation: 3, offset: 32, format: 'uint32' },
+{ shaderLocation: 4, offset: 36, format: 'uint32' },
+{ shaderLocation: 5, offset: 40, format: 'uint32' },
+],
+};
+const fxVBL = {
+arrayStride: 36,
+attributes: [
+{ shaderLocation: 0, offset: 0, format: 'float32x3' },
+{ shaderLocation: 1, offset: 12, format: 'float32x2' },
+{ shaderLocation: 2, offset: 20, format: 'float32x4' },
+],
+};
+const pipeShadowWorld = device.createRenderPipeline({
+layout: plShadow,
+vertex: { module: sceneMod, entryPoint: 'vs_shadow_world', buffers: [worldVBL] },
+primitive: { topology: 'triangle-list', cullMode: 'front' },
+depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 0, depthBiasSlopeScale: 0.0 },
+});
+const pipeShadowZombie = device.createRenderPipeline({
+layout: plShadow,
+vertex: { module: sceneMod, entryPoint: 'vs_shadow_zombie', buffers: [zombieVBL] },
+primitive: { topology: 'triangle-list', cullMode: 'back' },
+depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 1, depthBiasSlopeScale: 1.0 },
+});
+const pipeWorld = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_world', buffers: [worldVBL] },
+fragment: { module: sceneMod, entryPoint: 'fs_world', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list', cullMode: 'back' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+multisample: { count: 4 },
+});
+const pipeZombie = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_zombie', buffers: [zombieVBL] },
+fragment: { module: sceneMod, entryPoint: 'fs_zombie', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list', cullMode: 'back' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+multisample: { count: 4 },
+});
+const pipeSky = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_sky' },
+fragment: { module: sceneMod, entryPoint: 'fs_sky', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
+multisample: { count: 4 },
+});
+const pipeGun = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_gun', buffers: [worldVBL] },
+fragment: { module: sceneMod, entryPoint: 'fs_gun', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list', cullMode: 'back' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+multisample: { count: 4 },
+});
+const pipeGunGlass = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_gun', buffers: [worldVBL] },
+fragment: {
+module: sceneMod,
+entryPoint: 'fs_gun_glass',
+targets: [{
+format: 'rgba16float',
+blend: {
+color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+},
+}],
+},
+primitive: { topology: 'triangle-list', cullMode: 'none' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' },
+multisample: { count: 4 },
+});
+const pipeShadowDecal = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_shadow_decal' },
+fragment: {
+module: sceneMod,
+entryPoint: 'fs_shadow_decal',
+targets: [{
+format: 'rgba16float',
+blend: {
+color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+},
+}],
+},
+primitive: { topology: 'triangle-list', cullMode: 'none' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
+multisample: { count: 4 },
+});
+const pipeFx = device.createRenderPipeline({
+layout: plScene,
+vertex: { module: sceneMod, entryPoint: 'vs_fx', buffers: [fxVBL] },
+fragment: {
+module: sceneMod,
+entryPoint: 'fs_fx',
+targets: [{
+format: 'rgba16float',
+blend: {
+color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+},
+}],
+},
+primitive: { topology: 'triangle-list' },
+depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' },
+multisample: { count: 4 },
+});
+const pipeBloomPre = device.createRenderPipeline({
+layout: plBloom,
+vertex: { module: postMod, entryPoint: 'vs_post' },
+fragment: { module: postMod, entryPoint: 'fs_bloom_prefilter', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list' },
+});
+const pipeBloomBlur = device.createRenderPipeline({
+layout: plBloom,
+vertex: { module: postMod, entryPoint: 'vs_post' },
+fragment: { module: postMod, entryPoint: 'fs_bloom_blur', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list' },
+});
+const pipeBloomUpsample = device.createRenderPipeline({
+layout: plBloomUp,
+vertex: { module: postMod, entryPoint: 'vs_post' },
+fragment: { module: postMod, entryPoint: 'fs_bloom_upsample', targets: [{ format: 'rgba16float' }] },
+primitive: { topology: 'triangle-list' },
+});
+const pipeTonemap = device.createRenderPipeline({
+layout: plTonemap,
+vertex: { module: postMod, entryPoint: 'vs_post' },
+fragment: { module: postMod, entryPoint: 'fs_tonemap', targets: [{ format }] },
+primitive: { topology: 'triangle-list' },
+});
+const bgEmpty = device.createBindGroup({ layout: bglEmpty, entries: [] });
+const bgFrame = device.createBindGroup({
+layout: bglFrame,
+entries: [
+{ binding: 0, resource: { buffer: frameUB } },
+{ binding: 1, resource: shadowView },
+{ binding: 2, resource: shadowSamp },
+],
+});
+const bgShadowLight = device.createBindGroup({
+layout: bglShadowLight,
+entries: [{ binding: 0, resource: { buffer: shadowUB, size: 64 } }],
+});
+const bgZombies = device.createBindGroup({
+layout: bglZombies,
+entries: [
+{ binding: 0, resource: { buffer: zBonesSB } },
+{ binding: 1, resource: { buffer: zInstsSB } },
+],
+});
+const bgGun = device.createBindGroup({
+layout: bglGun,
+entries: [{ binding: 0, resource: { buffer: gunUB } }],
+});
+const bgBloomPre = device.createBindGroup({
+layout: bglBloom,
+entries: [{ binding: 0, resource: sceneColorView }, { binding: 1, resource: linSamp }],
+});
+const bgBloom1 = device.createBindGroup({
+layout: bglBloom,
+entries: [{ binding: 0, resource: bloomViews[0] }, { binding: 1, resource: linSamp }],
+});
+const bgBloom2 = device.createBindGroup({
+layout: bglBloom,
+entries: [{ binding: 0, resource: bloomViews[1] }, { binding: 1, resource: linSamp }],
+});
+const bgBloom3 = device.createBindGroup({
+layout: bglBloomUp,
+entries: [
+{ binding: 0, resource: bloomViews[2] },
+{ binding: 1, resource: linSamp },
+{ binding: 2, resource: bloomViews[1] },
+],
+});
+const bgTonemap = device.createBindGroup({
+layout: bglTonemap,
+entries: [
+{ binding: 0, resource: sceneColorView },
+{ binding: 1, resource: linSamp },
+{ binding: 2, resource: bloomViews[3] },
+{ binding: 3, resource: { buffer: frameUB } },
+],
+});
+const querySet = hasTimestamp ? device.createQuerySet({ type: 'timestamp', count: 8 }) : null;
+const queryResolveBuf = hasTimestamp ? device.createBuffer({
+size: 64,
+usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+}) : null;
+const queryReadBufs = [];
+const slotPending = new Uint8Array(QUERY_SLOTS);
+const slotCallbacks = [];
+const MAX_SAMPLES = 16000;
+const gpuSamplesMs = new Float64Array(MAX_SAMPLES);
+const cpuDeltaMs = new Float64Array(MAX_SAMPLES);
+const passSumMs = new Float64Array(4);
+const lastRawMs = new Float64Array(8);
+let gpuSampleCount = 0;
+let cpuSampleCount = 0;
+if (hasTimestamp) {
+for (let s = 0; s < QUERY_SLOTS; s++) {
+const rb = device.createBuffer({ size: 64, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+queryReadBufs.push(rb);
+slotCallbacks.push(() => {
+const range = rb.getMappedRange();
+const ts = new BigInt64Array(range);
+let minTs = ts[0], maxTs = ts[0];
+for (let k = 1; k < 8; k++) {
+if (ts[k] < minTs) minTs = ts[k];
+if (ts[k] > maxTs) maxTs = ts[k];
+}
+for (let k = 0; k < 8; k++) lastRawMs[k] = Number(ts[k] - minTs) * 1e-6;
+const activeMs = Number(maxTs - minTs) * 1e-6;
+const p0 = Number(ts[1] - minTs);
+const p1 = Math.max(0, Number(ts[3] - ts[1]));
+const p2 = Math.max(0, Number(ts[5] - ts[3]));
+const p3 = Math.max(0, Number(ts[7] - ts[5]));
+rb.unmap();
+slotPending[s] = 0;
+if (activeMs > 0 && activeMs < 200 && gpuSampleCount < MAX_SAMPLES) {
+gpuSamplesMs[gpuSampleCount++] = activeMs;
+passSumMs[0] += p0 * 1e-6;
+passSumMs[1] += p1 * 1e-6;
+passSumMs[2] += p2 * 1e-6;
+passSumMs[3] += p3 * 1e-6;
+}
+});
+}
+}
+const shadowPassDesc = {
+colorAttachments: [],
+depthStencilAttachment: {
+view: shadowView,
+depthClearValue: 1.0,
+depthLoadOp: 'clear',
+depthStoreOp: 'store',
+},
+timestampWrites: hasTimestamp ? { querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } : undefined,
+};
+const mainPassDesc = {
+colorAttachments: [{
+view: msaaColorView,
+resolveTarget: sceneColorView,
+clearValue: { r: 0.005, g: 0.008, b: 0.015, a: 1.0 },
+loadOp: 'clear',
+storeOp: 'discard',
+}],
+depthStencilAttachment: {
+view: msaaDepthView,
+depthClearValue: 1.0,
+depthLoadOp: 'clear',
+depthStoreOp: 'discard',
+},
+timestampWrites: hasTimestamp ? { querySet, beginningOfPassWriteIndex: 2, endOfPassWriteIndex: 3 } : undefined,
+};
+const bloomPreDesc = {
+colorAttachments: [{ view: bloomViews[0], loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+timestampWrites: hasTimestamp ? { querySet, beginningOfPassWriteIndex: 4 } : undefined,
+};
+const bloomBlur1Desc = {
+colorAttachments: [{ view: bloomViews[1], loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+};
+const bloomBlur2Desc = {
+colorAttachments: [{ view: bloomViews[2], loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+};
+const bloomUpDesc = {
+colorAttachments: [{ view: bloomViews[3], loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+timestampWrites: hasTimestamp ? { querySet, endOfPassWriteIndex: 5 } : undefined,
+};
+const tonemapPassDesc = {
+colorAttachments: [{ view: null, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+timestampWrites: hasTimestamp ? { querySet, beginningOfPassWriteIndex: 6, endOfPassWriteIndex: 7 } : undefined,
+};
+const zX = new Float32Array(MAX_ZOMBIES);
+const zZ = new Float32Array(MAX_ZOMBIES);
+const zYaw = new Float32Array(MAX_ZOMBIES);
+const zHp = new Float32Array(MAX_ZOMBIES);
+const zSpeed = new Float32Array(MAX_ZOMBIES);
+const zPhase = new Float32Array(MAX_ZOMBIES);
+const zStagger = new Float32Array(MAX_ZOMBIES);
+const zDeath = new Float32Array(MAX_ZOMBIES);
+const zRespawn = new Float32Array(MAX_ZOMBIES);
+const zHitFlash = new Float32Array(MAX_ZOMBIES);
+const zScale = new Float32Array(MAX_ZOMBIES);
+const zLimp = new Float32Array(MAX_ZOMBIES);
+const zHitDirX = new Float32Array(MAX_ZOMBIES);
+const zHitDirZ = new Float32Array(MAX_ZOMBIES);
+const zAlive = new Uint8Array(MAX_ZOMBIES);
+const initZPos = [
+[-4.2, -27.6, 0.25], [-3.0, -28.5, -0.30], [-5.0, -26.5, 0.35],
+[ 1.2,   8.0, 0.1], [-2.0,   4.5, 0.2], [ 3.1,  -4.0, -0.3],
+[-1.4, -12.0, 0.4], [ 2.4, -18.5, -0.2], [-3.8, -32.0, 0.1],
+[ 4.2, -39.0, -0.5], [-0.8, -46.0, 0.0], [ 2.1,  11.5, -0.25],
+[-2.5,  29.0, 3.0], [ 3.5,  36.0, 2.9], [-4.1,  45.0, 3.1],
+[ 2.2, -59.5, 0.35], [-3.2, -58.5, -0.25], [ 0.5,  55.0, 3.1],
+];
+const skinTones = [
+[0.19, 0.21, 0.17], [0.21, 0.20, 0.18], [0.18, 0.20, 0.16], [0.22, 0.20, 0.17],
+];
+const clothTones = [
+[0.28, 0.31, 0.36], [0.34, 0.25, 0.22], [0.26, 0.31, 0.25], [0.36, 0.33, 0.28], [0.24, 0.25, 0.29],
+];
+function initZombie(i, x, z, yaw) {
+zX[i] = x; zZ[i] = z; zYaw[i] = yaw;
+zHp[i] = 100;
+zSpeed[i] = 0.78 + (i % 4) * 0.14;
+zPhase[i] = i * 1.37;
+zStagger[i] = 0; zDeath[i] = 0; zRespawn[i] = 0; zHitFlash[i] = 0;
+zScale[i] = 0.94 + (i % 4) * 0.045;
+zLimp[i] = (i % 3 === 0) ? 0.45 : 0.15;
+zAlive[i] = 1;
+const st = skinTones[i % skinTones.length];
+const ct = clothTones[i % clothTones.length];
+const io = i * 8;
+zInstsF32[io + 0] = st[0]; zInstsF32[io + 1] = st[1]; zInstsF32[io + 2] = st[2]; zInstsF32[io + 3] = 0.65 + (i % 3) * 0.2;
+zInstsF32[io + 4] = ct[0]; zInstsF32[io + 5] = ct[1]; zInstsF32[io + 6] = ct[2]; zInstsF32[io + 7] = 1.0;
+}
+for (let i = 0; i < MAX_ZOMBIES; i++) {
+const p = initZPos[i];
+initZombie(i, p[0], p[1], p[2]);
+}
+const pX = new Float32Array(MAX_PARTICLES);
+const pY = new Float32Array(MAX_PARTICLES);
+const pZ = new Float32Array(MAX_PARTICLES);
+const pVX = new Float32Array(MAX_PARTICLES);
+const pVY = new Float32Array(MAX_PARTICLES);
+const pVZ = new Float32Array(MAX_PARTICLES);
+const pLife = new Float32Array(MAX_PARTICLES);
+const pMaxLife = new Float32Array(MAX_PARTICLES);
+const pSize = new Float32Array(MAX_PARTICLES);
+const pR = new Float32Array(MAX_PARTICLES);
+const pG = new Float32Array(MAX_PARTICLES);
+const pB = new Float32Array(MAX_PARTICLES);
+let pCursor = 0;
+function spawnParticle(x, y, z, vx, vy, vz, life, size, r, g, b) {
+const k = pCursor;
+pCursor = (pCursor + 1) % MAX_PARTICLES;
+pX[k] = x; pY[k] = y; pZ[k] = z;
+pVX[k] = vx; pVY[k] = vy; pVZ[k] = vz;
+pLife[k] = life; pMaxLife[k] = life; pSize[k] = size;
+pR[k] = r; pG[k] = g; pB[k] = b;
+}
+const player = {
+x: 0.3, y: 1.68, z: 20.5,
+vx: 0, vz: 0,
+yaw: 0.0, pitch: -0.02,
+hp: 100, ammo: MAG_SIZE, kills: 0,
+reloading: 0, fireTimer: 0, recoil: 0,
+zoomLocked: false, zoomBlend: 0,
+bobPhase: 0, muzzleFlash: 0,
+hitMarker: 0, dmgFlash: 0,
+stepTimer: 0,
+};
+const keys = new Uint8Array(256);
+let mouseDown = false;
+let pointerLocked = false;
+let menuOpen = !hideHud;
+let hasStarted = false;
+let menuOpenedAt = 0;
+let simTime = 0;
+let lastHudAmmo = -1, lastHudHp = -1, lastHudKills = -1, lastHudZoom = -1, lastHudReload = -1;
+function updateMenuUI() {
+if (player.hp <= 0) {
+ovSub.textContent = 'YOU DIED · KILLS ' + player.kills;
+btnPlay.textContent = 'PLAY AGAIN';
+btnRestart.style.display = 'none';
+ovHint.textContent = 'PRESS ENTER OR CLICK PLAY AGAIN';
+} else if (hasStarted) {
+ovSub.textContent = 'PAUSED';
+btnPlay.textContent = 'RESUME';
+btnRestart.style.display = '';
+ovHint.textContent = 'PRESS ENTER, ESC OR CLICK RESUME';
+} else {
+ovSub.textContent = 'SURVIVE THE FOG';
+btnPlay.textContent = 'PLAY';
+btnRestart.style.display = 'none';
+ovHint.textContent = 'PRESS ENTER OR CLICK PLAY TO START';
+}
+}
+function resetGame() {
+player.x = 0.3; player.y = 1.68; player.z = 20.5;
+player.vx = 0; player.vz = 0;
+player.yaw = 0.0; player.pitch = -0.02;
+player.hp = 100; player.ammo = MAG_SIZE; player.kills = 0;
+player.reloading = 0; player.fireTimer = 0; player.recoil = 0;
+player.zoomLocked = false; player.zoomBlend = 0;
+player.bobPhase = 0; player.muzzleFlash = 0;
+player.hitMarker = 0; player.dmgFlash = 0;
+player.stepTimer = 0;
+for (let i = 0; i < MAX_ZOMBIES; i++) {
+const p = initZPos[i];
+initZombie(i, p[0], p[1], p[2]);
+}
+for (let k = 0; k < MAX_PARTICLES; k++) pLife[k] = 0;
+lastHudAmmo = -1; lastHudHp = -1; lastHudKills = -1; lastHudZoom = -1; lastHudReload = -1;
+hitMark.style.opacity = '0';
+dmgVign.style.opacity = '0';
+simTime = 0;
+}
+function openMenu() {
+if (hideHud) return;
+menuOpenedAt = performance.now();
+menuOpen = true;
+keys.fill(0);
+mouseDown = false;
+if (document.pointerLockElement === canvas) {
+document.exitPointerLock?.();
+}
+updateMenuUI();
+overlay.style.display = 'flex';
+hudEl.style.display = 'none';
+}
+function closeMenu() {
+if (hideHud) return;
+sfx.unlock();
+hasStarted = true;
+menuOpen = false;
+overlay.style.display = 'none';
+hudEl.style.display = 'block';
+if (document.pointerLockElement !== canvas) {
+Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+}
+}
+btnPlay.addEventListener('click', () => {
+if (player.hp <= 0) resetGame();
+closeMenu();
+});
+btnRestart.addEventListener('click', () => {
+resetGame();
+closeMenu();
+});
+overlay.addEventListener('click', (e) => {
+if (e.target === overlay && !hasStarted) {
+closeMenu();
+}
+});
+window.addEventListener('blur', () => {
+keys.fill(0);
+mouseDown = false;
+});
+window.addEventListener('keydown', (e) => {
+const kc = e.keyCode & 255;
+if (!hideHud && !e.repeat) {
+if (e.key === 'Escape' || e.code === 'Escape' || kc === 27) {
+if (!menuOpen) {
+openMenu();
+} else if (hasStarted && player.hp > 0 && performance.now() - menuOpenedAt > 200) {
+closeMenu();
+}
+return;
+}
+if ((e.key === 'Enter' || e.code === 'Enter' || kc === 13) && menuOpen) {
+e.preventDefault();
+if (player.hp <= 0) resetGame();
+closeMenu();
+return;
+}
+}
+if (menuOpen) return;
+keys[kc] = 1;
+if (!e.repeat) {
+if (kc === 69) {
+player.zoomLocked = !player.zoomLocked;
+sfx.playClick(player.zoomLocked ? 980 : 620);
+} else if (kc === 82) {
+if (player.reloading <= 0 && player.ammo < MAG_SIZE) {
+player.reloading = RELOAD_TIME;
+sfx.playReload();
+}
+}
+}
+});
+window.addEventListener('keyup', (e) => { keys[e.keyCode & 255] = 0; });
+canvas.addEventListener('click', () => {
+sfx.unlock();
+if (!hideHud && !menuOpen && document.pointerLockElement !== canvas) {
+Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+}
+});
+document.addEventListener('pointerlockchange', () => {
+pointerLocked = document.pointerLockElement === canvas;
+if (!hideHud && !pointerLocked && !menuOpen) {
+openMenu();
+}
+});
+document.addEventListener('mousemove', (e) => {
+if (!pointerLocked || menuOpen) return;
+const sens = 0.0021 * (1.0 - player.zoomBlend * 0.55);
+player.yaw -= e.movementX * sens;
+player.pitch = Math.max(-1.42, Math.min(1.42, player.pitch - e.movementY * sens));
+});
+window.addEventListener('mousedown', (e) => { if (e.button === 0 && !menuOpen) { sfx.unlock(); mouseDown = true; } });
+window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; });
+function fireShot(camX, camY, camZ, fwdX, fwdY, fwdZ, rightX, rightZ) {
+player.ammo--;
+player.fireTimer = FIRE_COOLDOWN;
+player.recoil = Math.min(player.recoil + 1.0, 2.5);
+player.muzzleFlash = 1.0;
+sfx.playShot();
+const mx = camX + fwdX * 0.72 + rightX * (0.18 * (1 - player.zoomBlend));
+const my = camY + fwdY * 0.72 - 0.10 * (1 - player.zoomBlend * 0.65);
+const mz = camZ + fwdZ * 0.72 + rightZ * (0.18 * (1 - player.zoomBlend));
+frameUniformF32[36] = mx;
+frameUniformF32[37] = my;
+frameUniformF32[38] = mz;
+frameUniformF32[39] = 4.5;
+for (let p = 0; p < 4; p++) {
+spawnParticle(
+mx, my, mz,
+fwdX * (16 + p * 6) + (Math.random() - 0.5) * 1.8,
+fwdY * (16 + p * 6) + (Math.random() - 0.5) * 1.8,
+fwdZ * (16 + p * 6) + (Math.random() - 0.5) * 1.8,
+0.09, 0.05, 1.0, 0.75, 0.3
+);
+}
+let bestT = 140.0;
+const aabbs = world.aabbs;
+for (let i = 0; i < world.aabbCount; i++) {
+const o = i * 6;
+const t = rayAABB(camX, camY, camZ, fwdX, fwdY, fwdZ, aabbs[o], aabbs[o+1], aabbs[o+2], aabbs[o+3], aabbs[o+4], aabbs[o+5]);
+if (t > 0 && t < bestT) bestT = t;
+}
+let hitZ = -1, hitHead = false;
+for (let i = 0; i < MAX_ZOMBIES; i++) {
+if (!zAlive[i]) continue;
+const sc = zScale[i];
+const th = raySphere(camX, camY, camZ, fwdX, fwdY, fwdZ, zX[i], 1.64 * sc, zZ[i], 0.19 * sc);
+if (th > 0 && th < bestT) { bestT = th; hitZ = i; hitHead = true; }
+const tb = raySphere(camX, camY, camZ, fwdX, fwdY, fwdZ, zX[i], 1.12 * sc, zZ[i], 0.34 * sc);
+if (tb > 0 && tb < bestT) { bestT = tb; hitZ = i; hitHead = false; }
+const tl = raySphere(camX, camY, camZ, fwdX, fwdY, fwdZ, zX[i], 0.58 * sc, zZ[i], 0.28 * sc);
+if (tl > 0 && tl < bestT) { bestT = tl; hitZ = i; hitHead = false; }
+}
+const hx = camX + fwdX * bestT, hy = camY + fwdY * bestT, hz = camZ + fwdZ * bestT;
+if (hitZ >= 0) {
+const dmg = hitHead ? 105 : 38;
+zHp[hitZ] -= dmg;
+zHitFlash[hitZ] = 1.0;
+zStagger[hitZ] = hitHead ? 0.5 : 0.28;
+zHitDirX[hitZ] = fwdX; zHitDirZ[hitZ] = fwdZ;
+player.hitMarker = hitHead ? 0.24 : 0.14;
+sfx.playHit(hitHead);
+for (let p = 0; p < (hitHead ? 14 : 8); p++) {
+spawnParticle(
+hx, hy, hz,
+(Math.random() - 0.5) * 3.5 - fwdX * 1.5,
+Math.random() * 2.5 + 0.5,
+(Math.random() - 0.5) * 3.5 - fwdZ * 1.5,
+0.35 + Math.random() * 0.25, 0.08, 0.55, 0.03, 0.03
+);
+}
+if (zHp[hitZ] <= 0) {
+zAlive[hitZ] = 0;
+zDeath[hitZ] = 0.01;
+zRespawn[hitZ] = 5.5;
+player.kills++;
+}
+} else if (bestT < 139.0) {
+for (let p = 0; p < 5; p++) {
+spawnParticle(
+hx, hy, hz,
+(Math.random() - 0.5) * 3.0 - fwdX * 2.0,
+Math.random() * 2.2 + 0.4,
+(Math.random() - 0.5) * 3.0 - fwdZ * 2.0,
+0.22, 0.05, 1.0, 0.72, 0.35
+);
+}
+}
+}
+function updateZombieBones(t, freezeAnim) {
+for (let i = 0; i < MAX_ZOMBIES; i++) {
+const base = i * BONES_PER_ZOMBIE * 16;
+const sc = zScale[i];
+const ph = freezeAnim ? (0.85 + i * 1.45) : zPhase[i];
+const alive = zAlive[i];
+const deathT = zDeath[i];
+const stag = zStagger[i];
+const io = i * 8;
+zInstsF32[io + 7] = alive ? (1.0 + zHitFlash[i] * 1.5) : 0.15;
+const cy = Math.cos(zYaw[i]), sy = Math.sin(zYaw[i]);
+const fallAng = deathT > 0 ? Math.min(1, deathT * 1.35) * 1.48 : 0;
+const pelvDrop = deathT > 0 ? Math.min(1, deathT * 1.35) * 0.80 : 0;
+const stagPitch = -stag * 0.65;
+_zRoot[0]=cy*sc; _zRoot[1]=0;  _zRoot[2]=-sy*sc; _zRoot[3]=0;
+_zRoot[4]=0;     _zRoot[5]=sc; _zRoot[6]=0;      _zRoot[7]=0;
+_zRoot[8]=sy*sc; _zRoot[9]=0;  _zRoot[10]=cy*sc; _zRoot[11]=0;
+_zRoot[12]=zX[i]; _zRoot[13]=0.0; _zRoot[14]=zZ[i]; _zRoot[15]=1;
+const stride = alive ? Math.sin(ph) : 0;
+const strideCos = alive ? Math.cos(ph) : 0;
+const asym = (i % 2 === 0 ? 1 : -1) * zLimp[i];
+const swayZ = alive ? (Math.sin(ph * 0.5) * (0.045 + zLimp[i] * 0.06) + asym * 0.06) : 0;
+const legAmp = alive ? 0.28 : 0.04;
+const thL = stride * legAmp * (i % 2 === 0 ? 0.72 : 1.05);
+const thR = -stride * legAmp * (i % 2 === 0 ? 1.05 : 0.72);
+const knL = Math.max(0.03, -strideCos * 0.26 + 0.09);
+const knR = Math.max(0.03,  strideCos * 0.26 + 0.09);
+const angL = -thL + knL, angR = -thR + knR;
+const yLowL = 0.88 - 0.40 * Math.cos(thL) - 0.48 * Math.cos(angL) - Math.max(0.180 * Math.sin(angL), -0.068 * Math.sin(angL));
+const yLowR = 0.88 - 0.40 * Math.cos(thR) - 0.48 * Math.cos(angR) - Math.max(0.180 * Math.sin(angR), -0.068 * Math.sin(angR));
+const roadY = (Math.abs(zX[i]) <= 7.5 && Math.abs(zZ[i]) <= 64) ? 0.035 * (1 - (zX[i] / 7.5) * (zX[i] / 7.5)) : 0.0;
+_zRoot[13] = roadY - (alive ? (Math.min(yLowL, yLowR) + 0.002) : pelvDrop) * sc;
+composePivotBone(zBonesF32, base + 0 * 16, _zRoot, 0, 0, 0.90, 0, fallAng + stagPitch * 0.5, 0, swayZ);
+const hunch = (i % 3) * 0.08;
+composePivotBone(zBonesF32, base + 1 * 16, zBonesF32, base + 0 * 16, 0, 0.96, 0, 0.22 + hunch + stagPitch * 0.4, stride * 0.09, -swayZ * 0.45);
+composePivotBone(zBonesF32, base + 2 * 16, zBonesF32, base + 1 * 16, 0, 1.22, 0, 0.14, stride * 0.10, asym * 0.10);
+composePivotBone(zBonesF32, base + 3 * 16, zBonesF32, base + 2 * 16, 0, 1.44, 0, -0.08, 0, 0.04 * Math.sin(ph * 0.5 + i));
+composePivotBone(zBonesF32, base + 4 * 16, zBonesF32, base + 3 * 16, 0, 1.54, 0.01, -0.14 - stagPitch * 0.5, Math.sin(i * 2.1 + (freezeAnim ? 0 : t * 0.7)) * 0.12, (i % 2 ? 0.07 : -0.07));
+const reachL = alive ? (-0.56 - (i % 3) * 0.14 - Math.sin(ph * 0.5 + i) * 0.14) : -0.22;
+const reachR = alive ? (-0.38 - ((i + 1) % 3) * 0.12 + Math.cos(ph * 0.5 + i) * 0.12) : -0.22;
+composePivotBone(zBonesF32, base + 5 * 16, zBonesF32, base + 2 * 16, -0.204, 1.37, 0.015, reachL + stride * 0.18, -0.14, -0.14 - swayZ * 0.3);
+composePivotBone(zBonesF32, base + 6 * 16, zBonesF32, base + 5 * 16, -0.214, 1.13, 0.000, -0.52 + Math.sin(ph) * 0.18, -0.06, 0);
+composePivotBone(zBonesF32, base + 7 * 16, zBonesF32, base + 2 * 16,  0.204, 1.37, 0.015, reachR - stride * 0.18,  0.14,  0.14 - swayZ * 0.3);
+composePivotBone(zBonesF32, base + 8 * 16, zBonesF32, base + 7 * 16,  0.214, 1.13, 0.000, -0.58 - Math.sin(ph) * 0.18,  0.06, 0);
+composePivotBone(zBonesF32, base +  9 * 16, zBonesF32, base + 0 * 16, -0.112, 0.88, 0, -thL, 0, -0.035);
+composePivotBone(zBonesF32, base + 10 * 16, zBonesF32, base + 9 * 16, -0.112, 0.48, 0,  knL, 0, 0);
+composePivotBone(zBonesF32, base + 11 * 16, zBonesF32, base + 0 * 16,  0.112, 0.88, 0, -thR, 0,  0.035);
+composePivotBone(zBonesF32, base + 12 * 16, zBonesF32, base + 11 * 16, 0.112, 0.48, 0,  knR, 0, 0);
+}
+}
+const _tNeg = new Float32Array(16);
+const _rLoc = new Float32Array(16);
+function composePivotBone(out, oo, parent, po, px, py, pz, rx, ry, rz) {
+mat4Identity(_tNeg, 0);
+_tNeg[12] = -px; _tNeg[13] = -py; _tNeg[14] = -pz;
+mat4Bone(_rLoc, 0, parent, po, px, py, pz, rx, ry, rz);
+mat4Mul(out, oo, _rLoc, 0, _tNeg, 0);
+}
+let camX = player.x, camY = player.y, camZ = player.z;
+let lookX = 0, lookY = 1.4, lookZ = 0;
+let flyTime = 0;
+let flyMode = isFlythrough || isBench;
+let activePose = poseParam;
+let benchRunning = isBench;
+let benchDone = false;
+let prevNow = performance.now();
+const _flyP = new Float32Array(3);
+const _flyL = new Float32Array(3);
+function frame(now) {
+let dt = (now - prevNow) * 0.001;
+const rawDeltaMs = now - prevNow;
+prevNow = now;
+if (dt <= 0 || dt > 0.1) dt = 1 / 60;
+if (benchRunning) {
+if (cpuSampleCount < MAX_SAMPLES && cpuSampleCount > 0) {
+cpuDeltaMs[cpuSampleCount - 1] = rawDeltaMs;
+}
+if (cpuSampleCount < MAX_SAMPLES) cpuSampleCount++;
+flyTime += dt;
+if (flyTime >= 60.0) {
+benchRunning = false;
+benchDone = true;
+}
+} else if (flyMode) {
+flyTime += dt;
+}
+const paused = !hideHud && menuOpen && activePose < 0 && !flyMode;
+let showGun = true;
+let fwdX = 0, fwdY = 0, fwdZ = -1, rightX = 1, rightZ = 0;
+if (activePose >= 0 && activePose < FIXED_POSES.length) {
+const p = FIXED_POSES[activePose];
+camX = p[0]; camY = p[1]; camZ = p[2];
+lookX = p[3]; lookY = p[4]; lookZ = p[5];
+showGun = p[6] === 1;
+const dx = lookX - camX, dy = lookY - camY, dz = lookZ - camZ;
+const dl = Math.hypot(dx, dy, dz) || 1;
+fwdX = dx / dl; fwdY = dy / dl; fwdZ = dz / dl;
+rightX = -fwdZ; rightZ = fwdX;
+const rl = Math.hypot(rightX, rightZ) || 1;
+rightX /= rl; rightZ /= rl;
+} else if (flyMode) {
+evalFlythrough(flyTime, _flyP, _flyL);
+camX = _flyP[0]; camY = _flyP[1]; camZ = _flyP[2];
+lookX = _flyL[0]; lookY = _flyL[1]; lookZ = _flyL[2];
+showGun = false;
+const dx = lookX - camX, dy = lookY - camY, dz = lookZ - camZ;
+const dl = Math.hypot(dx, dy, dz) || 1;
+fwdX = dx / dl; fwdY = dy / dl; fwdZ = dz / dl;
+} else {
+const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+fwdX = -sinY * cp; fwdY = sp; fwdZ = -cosY * cp;
+rightX = cosY; rightZ = -sinY;
+if (!paused) {
+simTime += dt;
+let mx = 0, mz = 0;
+if (keys[87]) { mx -= sinY; mz -= cosY; }
+if (keys[83]) { mx += sinY; mz += cosY; }
+if (keys[65]) { mx -= cosY; mz += sinY; }
+if (keys[68]) { mx += cosY; mz -= sinY; }
+const mLen = Math.hypot(mx, mz);
+if (mLen > 0) { mx /= mLen; mz /= mLen; }
+const running = keys[16] === 1 && !player.zoomLocked;
+const targetSpd = mLen > 0 ? (running ? 7.4 : 4.3) : 0;
+const accel = Math.min(1, dt * 12);
+player.vx += (mx * targetSpd - player.vx) * accel;
+player.vz += (mz * targetSpd - player.vz) * accel;
+player.x += player.vx * dt;
+player.z += player.vz * dt;
+const resolved = resolveCircleAABBs(player.x, player.z, 0.42, world.aabbs, world.aabbCount);
+player.x = resolved[0];
+player.z = resolved[1];
+const spd = Math.hypot(player.vx, player.vz);
+if (spd > 0.4) {
+player.bobPhase += dt * (running ? 11.5 : 7.8);
+player.stepTimer -= dt;
+if (player.stepTimer <= 0) {
+player.stepTimer = running ? 0.30 : 0.46;
+sfx.playClick(running ? 140 : 110);
+}
+}
+if (player.reloading > 0) {
+player.reloading -= dt;
+if (player.reloading <= 0) {
+player.reloading = 0;
+player.ammo = MAG_SIZE;
+}
+}
+if (player.fireTimer > 0) player.fireTimer -= dt;
+if (player.muzzleFlash > 0) player.muzzleFlash = Math.max(0, player.muzzleFlash - dt * 18);
+if (player.hitMarker > 0) player.hitMarker = Math.max(0, player.hitMarker - dt);
+if (player.dmgFlash > 0) player.dmgFlash = Math.max(0, player.dmgFlash - dt * 2.5);
+player.recoil *= Math.exp(-dt * 12);
+const zoomTarget = player.zoomLocked ? 1.0 : 0.0;
+player.zoomBlend += (zoomTarget - player.zoomBlend) * Math.min(1, dt * 14);
+if (mouseDown && pointerLocked && player.fireTimer <= 0 && player.reloading <= 0) {
+if (player.ammo > 0) {
+fireShot(player.x, player.y, player.z, fwdX, fwdY, fwdZ, rightX, rightZ);
+} else {
+player.fireTimer = 0.25;
+sfx.playClick(340);
+player.reloading = RELOAD_TIME;
+sfx.playReload();
+}
+}
+}
+camX = player.x;
+camY = player.y + Math.sin(player.bobPhase) * 0.032 * (1 - player.zoomBlend * 0.7);
+camZ = player.z;
+lookX = camX + fwdX;
+lookY = camY + fwdY + player.recoil * 0.015;
+lookZ = camZ + fwdZ;
+}
+if (activePose < 0 && !paused) {
+for (let i = 0; i < MAX_ZOMBIES; i++) {
+if (!zAlive[i]) {
+if (zDeath[i] < 1.0) zDeath[i] = Math.min(1.0, zDeath[i] + dt * 2.2);
+zRespawn[i] -= dt;
+if (zRespawn[i] <= 0 && !flyMode) {
+const dir = (player.z > 0) ? -1 : 1;
+const rz = Math.max(-58, Math.min(58, player.z + dir * (32 + (i % 5) * 5)));
+const rx = ((i % 7) - 3) * 1.3;
+initZombie(i, rx, rz, Math.atan2(player.x - rx, player.z - rz));
+}
+continue;
+}
+if (zHitFlash[i] > 0) zHitFlash[i] = Math.max(0, zHitFlash[i] - dt * 6);
+if (zStagger[i] > 0) {
+zStagger[i] = Math.max(0, zStagger[i] - dt);
+zX[i] += zHitDirX[i] * dt * 1.4;
+zZ[i] += zHitDirZ[i] * dt * 1.4;
+} else {
+const rawTx = initZPos[i][0] + Math.sin(flyTime * 0.25 + i) * 1.4;
+const tx = flyMode ? Math.max(-3.0, Math.min(3.0, rawTx)) : player.x;
+const tz = flyMode ? (initZPos[i][1] + 1.8 + Math.cos(flyTime * 0.22 + i) * 2.2) : player.z;
+const dx = tx - zX[i], dz = tz - zZ[i];
+const dist = Math.hypot(dx, dz) || 1;
+const targetYaw = Math.atan2(dx, dz);
+let dYaw = targetYaw - zYaw[i];
+while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+zYaw[i] += dYaw * Math.min(1, dt * 1.8);
+if (dist > 1.15) {
+const sp = zSpeed[i] * (0.88 + 0.12 * Math.abs(Math.sin(zPhase[i])));
+zX[i] += Math.sin(zYaw[i]) * sp * dt;
+zZ[i] += Math.cos(zYaw[i]) * sp * dt;
+zPhase[i] += dt * sp * 4.25;
+} else if (!flyMode) {
+zPhase[i] += dt * 4.0;
+if (Math.sin(zPhase[i]) > 0.96 && player.hp > 0) {
+player.hp = Math.max(0, player.hp - 1);
+player.dmgFlash = 0.75;
+}
+}
+}
+const rzPos = resolveCircleAABBs(zX[i], zZ[i], 0.54, world.aabbs, world.aabbCount);
+zX[i] = rzPos[0]; zZ[i] = rzPos[1];
+}
+if (!flyMode && player.hp <= 0) openMenu();
+}
+updateZombieBones(flyMode ? flyTime : simTime, activePose >= 0 || paused);
+let activeFxVerts = 0;
+for (let k = 0; k < MAX_PARTICLES; k++) {
+if (pLife[k] <= 0) continue;
+if (!paused) {
+pLife[k] -= dt;
+if (pLife[k] <= 0) continue;
+pVY[k] -= 6.5 * dt;
+pX[k] += pVX[k] * dt;
+pY[k] += pVY[k] * dt;
+pZ[k] += pVZ[k] * dt;
+}
+const a = Math.max(0, pLife[k] / pMaxLife[k]);
+const sz = pSize[k] * (0.6 + 0.4 * a);
+const rx = rightX * sz, rz = rightZ * sz;
+const ux = 0, uy = sz, uz = 0;
+const px = pX[k], py = pY[k], pz = pZ[k];
+const cr = pR[k], cg = pG[k], cb = pB[k];
+const o = activeFxVerts * 9;
+fxVertsF32[o+0]=px-rx-ux; fxVertsF32[o+1]=py-uy; fxVertsF32[o+2]=pz-rz-uz; fxVertsF32[o+3]=0; fxVertsF32[o+4]=0; fxVertsF32[o+5]=cr; fxVertsF32[o+6]=cg; fxVertsF32[o+7]=cb; fxVertsF32[o+8]=a;
+fxVertsF32[o+9]=px+rx-ux; fxVertsF32[o+10]=py-uy; fxVertsF32[o+11]=pz+rz-uz; fxVertsF32[o+12]=1; fxVertsF32[o+13]=0; fxVertsF32[o+14]=cr; fxVertsF32[o+15]=cg; fxVertsF32[o+16]=cb; fxVertsF32[o+17]=a;
+fxVertsF32[o+18]=px+rx+ux; fxVertsF32[o+19]=py+uy; fxVertsF32[o+20]=pz+rz+uz; fxVertsF32[o+21]=1; fxVertsF32[o+22]=1; fxVertsF32[o+23]=cr; fxVertsF32[o+24]=cg; fxVertsF32[o+25]=cb; fxVertsF32[o+26]=a;
+fxVertsF32[o+27]=px-rx-ux; fxVertsF32[o+28]=py-uy; fxVertsF32[o+29]=pz-rz-uz; fxVertsF32[o+30]=0; fxVertsF32[o+31]=0; fxVertsF32[o+32]=cr; fxVertsF32[o+33]=cg; fxVertsF32[o+34]=cb; fxVertsF32[o+35]=a;
+fxVertsF32[o+36]=px+rx+ux; fxVertsF32[o+37]=py+uy; fxVertsF32[o+38]=pz+rz+uz; fxVertsF32[o+39]=1; fxVertsF32[o+40]=1; fxVertsF32[o+41]=cr; fxVertsF32[o+42]=cg; fxVertsF32[o+43]=cb; fxVertsF32[o+44]=a;
+fxVertsF32[o+45]=px-rx+ux; fxVertsF32[o+46]=py+uy; fxVertsF32[o+47]=pz-rz+uz; fxVertsF32[o+48]=0; fxVertsF32[o+49]=1; fxVertsF32[o+50]=cr; fxVertsF32[o+51]=cg; fxVertsF32[o+52]=cb; fxVertsF32[o+53]=a;
+activeFxVerts += 6;
+}
+const aspect = W / H;
+const baseFov = (70 - player.zoomBlend * 35) * (Math.PI / 180);
+mat4PerspectiveZO(_proj, baseFov, aspect, 0.14, 180.0);
+mat4LookAt(_view, camX, camY, camZ, lookX, lookY, lookZ, 0, 1, 0);
+mat4Mul(_vp, 0, _proj, 0, _view, 0);
+mat4Invert(_invVP, _vp);
+frameUniformF32.set(_vp, 0);
+frameUniformF32.set(_invVP, 16);
+frameUniformF32[32] = camX; frameUniformF32[33] = camY; frameUniformF32[34] = camZ; frameUniformF32[35] = flyMode ? flyTime : simTime;
+if (player.muzzleFlash <= 0) {
+frameUniformF32[39] = 0.0;
+} else {
+frameUniformF32[39] = player.muzzleFlash * 5.2;
+}
+frameUniformF32[40] = 0.031;
+frameUniformF32[41] = 0.18;
+frameUniformF32[42] = activePose >= 0 ? 0.0 : player.zoomBlend;
+frameUniformF32[43] = aspect;
+device.queue.writeBuffer(frameUB, 0, frameUniformF32);
+device.queue.writeBuffer(zBonesSB, 0, zBonesF32);
+device.queue.writeBuffer(zInstsSB, 0, zInstsF32);
+if (activeFxVerts > 0) {
+device.queue.writeBuffer(fxVB, 0, fxVertsF32, 0, activeFxVerts * 9);
+}
+if (showGun) {
+mat4PerspectiveZO(_gunProj, 54 * (Math.PI / 180), aspect, 0.04, 5.0);
+const zb = activePose >= 0 ? 0 : player.zoomBlend;
+const gx = 0.145 * (1 - zb);
+const gy = -0.095 + zb * 0.032 - (player.reloading > 0 ? Math.sin((player.reloading / RELOAD_TIME) * Math.PI) * 0.09 : 0);
+const gz = -0.45 + zb * 0.11 + player.recoil * 0.032;
+const swayX = Math.sin(player.bobPhase * 0.5) * 0.006 * (1 - zb * 0.8);
+const swayY = Math.cos(player.bobPhase) * 0.005 * (1 - zb * 0.8);
+const rPitch = player.recoil * 0.055 - (player.reloading > 0 ? Math.sin((player.reloading / RELOAD_TIME) * Math.PI) * 0.35 : 0);
+const rYaw = -0.085 * (1 - zb);
+const rRoll = 0.05 * (1 - zb);
+mat4Identity(_zTmp, 0);
+mat4Bone(_gunModel, 0, _zTmp, 0, gx + swayX, gy + swayY, gz, rPitch, rYaw, rRoll);
+mat4Mul(_gunMvp, 0, _gunProj, 0, _gunModel, 0);
+mat4Invert(_gunCamInv, _view);
+mat4Mul(_zTmp, 0, _gunCamInv, 0, _gunModel, 0);
+gunUniformF32.set(_gunMvp, 0);
+gunUniformF32.set(_zTmp, 16);
+device.queue.writeBuffer(gunUB, 0, gunUniformF32);
+}
+const enc = device.createCommandEncoder();
+const shPass = enc.beginRenderPass(shadowPassDesc);
+shPass.setBindGroup(0, bgEmpty);
+shPass.setBindGroup(2, bgZombies);
+for (let i = 0; i < 8; i++) {
+const col = (i & 3) * 512;
+const row = (i >> 2) * 512;
+shPass.setViewport(col, row, 512, 512, 0, 1);
+shPass.setScissorRect(col, row, 512, 512);
+shPass.setBindGroup(1, bgShadowLight, [i * 256]);
+shPass.setPipeline(pipeShadowWorld);
+shPass.setVertexBuffer(0, worldVB);
+shPass.setIndexBuffer(worldIB, 'uint32');
+shPass.drawIndexed(world.mesh.indexCount);
+shPass.setPipeline(pipeShadowZombie);
+shPass.setVertexBuffer(0, zVB);
+shPass.setIndexBuffer(zIB, 'uint32');
+shPass.drawIndexed(zMesh.indexCount, MAX_ZOMBIES);
+}
+shPass.end();
+const mPass = enc.beginRenderPass(mainPassDesc);
+mPass.setViewport(0, 0, W, H, 0.08, 1.0);
+mPass.setBindGroup(0, bgFrame);
+mPass.setBindGroup(1, bgShadowLight, [0]);
+mPass.setBindGroup(2, bgZombies);
+mPass.setBindGroup(3, bgGun);
+mPass.setPipeline(pipeWorld);
+mPass.setVertexBuffer(0, worldVB);
+mPass.setIndexBuffer(worldIB, 'uint32');
+mPass.drawIndexed(world.mesh.indexCount);
+mPass.setPipeline(pipeShadowDecal);
+mPass.draw(6, MAX_ZOMBIES * 2);
+mPass.setPipeline(pipeZombie);
+mPass.setVertexBuffer(0, zVB);
+mPass.setIndexBuffer(zIB, 'uint32');
+mPass.drawIndexed(zMesh.indexCount, MAX_ZOMBIES);
+mPass.setPipeline(pipeSky);
+mPass.draw(3);
+if (activeFxVerts > 0) {
+mPass.setPipeline(pipeFx);
+mPass.setVertexBuffer(0, fxVB);
+mPass.draw(activeFxVerts);
+}
+if (showGun) {
+mPass.setViewport(0, 0, W, H, 0.0, 0.08);
+mPass.setPipeline(pipeGun);
+mPass.setVertexBuffer(0, gVB);
+mPass.setIndexBuffer(gIB, 'uint32');
+mPass.drawIndexed(gMesh.mainCount);
+if (player.reloading <= 0 || player.reloading < 0.25 || player.reloading > 0.85) {
+mPass.drawIndexed(gMesh.magCount, 1, gMesh.mainCount);
+}
+mPass.setPipeline(pipeGunGlass);
+mPass.drawIndexed(gMesh.glassCount, 1, gMesh.glassStart);
+}
+mPass.end();
+const bp0 = enc.beginRenderPass(bloomPreDesc);
+bp0.setPipeline(pipeBloomPre);
+bp0.setBindGroup(0, bgBloomPre);
+bp0.draw(3);
+bp0.end();
+const bp1 = enc.beginRenderPass(bloomBlur1Desc);
+bp1.setPipeline(pipeBloomBlur);
+bp1.setBindGroup(0, bgBloom1);
+bp1.draw(3);
+bp1.end();
+const bp2 = enc.beginRenderPass(bloomBlur2Desc);
+bp2.setPipeline(pipeBloomBlur);
+bp2.setBindGroup(0, bgBloom2);
+bp2.draw(3);
+bp2.end();
+const bp3 = enc.beginRenderPass(bloomUpDesc);
+bp3.setPipeline(pipeBloomUpsample);
+bp3.setBindGroup(0, bgBloom3);
+bp3.draw(3);
+bp3.end();
+tonemapPassDesc.colorAttachments[0].view = ctx.getCurrentTexture().createView();
+const tPass = enc.beginRenderPass(tonemapPassDesc);
+tPass.setPipeline(pipeTonemap);
+tPass.setBindGroup(0, bgTonemap);
+tPass.draw(3);
+tPass.end();
+let copySlot = -1;
+if (hasTimestamp) {
+for (let s = 0; s < QUERY_SLOTS; s++) {
+if (slotPending[s] === 0) { copySlot = s; break; }
+}
+if (copySlot >= 0) {
+enc.resolveQuerySet(querySet, 0, 8, queryResolveBuf, 0);
+enc.copyBufferToBuffer(queryResolveBuf, 0, queryReadBufs[copySlot], 0, 64);
+}
+}
+_cmdArr[0] = enc.finish();
+device.queue.submit(_cmdArr);
+if (hasTimestamp && copySlot >= 0) {
+slotPending[copySlot] = 1;
+queryReadBufs[copySlot].mapAsync(GPUMapMode.READ).then(slotCallbacks[copySlot]);
+}
+if (!hideHud && !menuOpen) {
+const rInt = player.reloading > 0 ? 1 : 0;
+if (player.ammo !== lastHudAmmo || rInt !== lastHudReload) {
+lastHudAmmo = player.ammo; lastHudReload = rInt;
+hudAmmo.textContent = rInt ? 'RELOADING...' : (player.ammo + ' / ' + MAG_SIZE);
+hudMsg.textContent = (player.ammo <= 3 && !rInt) ? 'LOW AMMO' : '';
+}
+if (player.hp !== lastHudHp) {
+lastHudHp = player.hp;
+hudHp.textContent = 'HP ' + player.hp;
+}
+if (player.kills !== lastHudKills) {
+lastHudKills = player.kills;
+hudKills.textContent = 'KILLS ' + player.kills;
+}
+const zInt = player.zoomLocked ? 1 : 0;
+if (zInt !== lastHudZoom) {
+lastHudZoom = zInt;
+hudZoom.textContent = zInt ? 'ZOOM: LOCKED' : 'ZOOM: OFF';
+hudCross.className = zInt ? 'zoomed' : '';
+}
+hitMark.style.opacity = player.hitMarker > 0 ? '1' : '0';
+dmgVign.style.opacity = player.dmgFlash > 0 ? String(player.dmgFlash * 0.6) : '0';
+}
+requestAnimationFrame(frame);
+}
+window.__ZGAME__ = {
+width: W,
+height: H,
+hasTimestamp,
+setPose(idx) { activePose = idx; flyMode = false; },
+startFlythrough(bench = false) {
+activePose = -1; flyMode = true; flyTime = 0;
+benchRunning = bench; benchDone = false;
+gpuSampleCount = 0; cpuSampleCount = 0;
+passSumMs[0] = 0; passSumMs[1] = 0; passSumMs[2] = 0; passSumMs[3] = 0;
+prevNow = performance.now();
+},
+getStats() {
+const g = Array.from(gpuSamplesMs.subarray(0, gpuSampleCount)).sort((a, b) => a - b);
+const c = Array.from(cpuDeltaMs.subarray(0, Math.max(0, cpuSampleCount - 1))).sort((a, b) => a - b);
+const summarize = (arr) => {
+if (!arr.length) return { count: 0, avg: 0, p99: 0, max: 0 };
+let sum = 0;
+for (let i = 0; i < arr.length; i++) sum += arr[i];
+return {
+count: arr.length,
+avg: +(sum / arr.length).toFixed(3),
+p99: +arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.99))].toFixed(3),
+max: +arr[arr.length - 1].toFixed(3),
+};
+};
+const n = Math.max(1, gpuSampleCount);
+return {
+benchDone,
+flyTime: +flyTime.toFixed(2),
+gpu: summarize(g),
+passesAvgMs: {
+shadow: +(passSumMs[0] / n).toFixed(3),
+main: +(passSumMs[1] / n).toFixed(3),
+bloom: +(passSumMs[2] / n).toFixed(3),
+tonemap: +(passSumMs[3] / n).toFixed(3),
+},
+lastRawMs: Array.from(lastRawMs).map(x => +x.toFixed(3)),
+cpuDelta: summarize(c),
+};
+},
+};
+requestAnimationFrame(frame);
+}
+startGame();</script></body></html>
