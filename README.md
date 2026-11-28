@@ -38,3 +38,11 @@ y abrí <http://localhost:8000>. También se puede abrir `index.html` directamen
 - Render con WebGPU
 - Todo procedural: sin texturas ni modelos, un solo `index.html`
 - Cero allocations por frame en JS (buffers preasignados)
+
+## Jugarlo online
+
+<https://tomasocastagnino.github.io/zombie-shooter/>
+
+## Licencia
+
+[MIT](LICENSE)
