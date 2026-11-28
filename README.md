@@ -1,48 +1,48 @@
 # Dead Street — Zombie Shooter (WebGPU)
 
-Un zombie shooter en tiempo real que corre en el navegador, renderizado con WebGPU y todo procedural, en un solo `index.html`.
+A real-time zombie shooter that runs in the browser, rendered with WebGPU and fully procedural, in a single `index.html`.
 
-## De dónde salió
+## Where it came from
 
-Este proyecto **es solo una prueba de Gemini 4 Hydrogen**. Lo generé con **un único prompt** para ver cómo funcionaba el modelo y qué tan lejos llegaba solo con eso. No hubo iteraciones a mano ni código escrito por mí: lo que ves es lo que salió de ese prompt.
+This project is **just a test of Gemini 4 Hydrogen**. I generated it with **a single prompt** to see how the model worked and how far it could get with only that. There were no manual iterations and no code written by me: what you see is what came out of that prompt.
 
-El prompt completo está en [`prompt.txt`](prompt.txt).
+The full prompt is in [`prompt.txt`](prompt.txt).
 
-## Inspiración
+## Inspiration
 
-Me inspiré bastante en **[Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden)**.
+I took a lot of inspiration from **[Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden)**.
 
-## Cómo correrlo
+## Play it online
 
-Necesitás un navegador con WebGPU (Chrome reciente).
+<https://tomasocastagnino.github.io/zombie-shooter/>
+
+## Running it locally
+
+You need a browser with WebGPU support (a recent Chrome).
 
 ```bash
 python3 -m http.server 8000
 ```
 
-y abrí <http://localhost:8000>. También se puede abrir `index.html` directamente.
+then open <http://localhost:8000>. You can also open `index.html` directly.
 
-## Controles
+## Controls
 
-| Tecla | Acción |
+| Key | Action |
 |---|---|
-| WASD | Moverse |
-| Mouse | Mirar (pointer lock) |
-| Shift | Correr |
-| R | Recargar |
-| E | Activar/desactivar zoom |
+| WASD | Move |
+| Mouse | Look (pointer lock) |
+| Shift | Run |
+| R | Reload |
+| E | Toggle zoom |
 
-## Restricciones que se le pidieron al modelo
+## Constraints given to the model
 
-- Sin Three.js, Babylon.js ni otros motores
-- Render con WebGPU
-- Todo procedural: sin texturas ni modelos, un solo `index.html`
-- Cero allocations por frame en JS (buffers preasignados)
+- No Three.js, Babylon.js or other engines
+- WebGPU rendering
+- Everything procedural: no texture or model files, a single `index.html`
+- Zero per-frame JS allocations (preallocated buffers)
 
-## Jugarlo online
-
-<https://tomasocastagnino.github.io/zombie-shooter/>
-
-## Licencia
+## License
 
 [MIT](LICENSE)
